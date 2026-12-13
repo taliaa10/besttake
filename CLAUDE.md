@@ -27,6 +27,8 @@ Owner: Lia (not a developer; gives direction). Explain changes in plain words.
 - Port the *behavior*, not the code. Web-only tricks (browser renderer, canvas) get native equivalents (AVFoundation, FFmpeg).
 
 ## Design
+- NEVER guess what BestTake looks like. Open/screenshot the real artifact (or read its code) and copy it exactly. Mockups live on the "BestTake native mockups (Mac + iPhone)" design canvas.
+- iPhone gets BOTH Talking heads and Text posts, plus a Record tab. Record is iPhone-only for now.
 - Match `docs/design-spec.md` exactly. CSS px = iOS pt (1:1).
 - One shared Theme file. No default SwiftUI control sizes or text styles (native FirstTake came out too chunky).
 
