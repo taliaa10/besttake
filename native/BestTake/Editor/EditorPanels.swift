@@ -42,8 +42,11 @@ struct DetailsPanel: View {
                     .padding(.horizontal, 10).frame(height: 38)
                     .background(RoundedRectangle(cornerRadius: 8).fill(BT.surface))
                     .overlay(RoundedRectangle(cornerRadius: 8).stroke(product == nil ? BT.amber.opacity(0.7) : BT.border2))
+                    .contentShape(Rectangle())
                 }
-                .menuStyle(.borderlessButton)
+                .menuStyle(.button)
+                .buttonStyle(.plain)
+                .menuIndicator(.hidden)
                 if let product {
                     Text("ID \(product.id.isEmpty ? "missing" : product.id)\(product.shop.isEmpty ? "" : " · " + product.shop) · exports to \(product.brand)/Approved")
                         .font(BT.font(12)).foregroundStyle(BT.muted)

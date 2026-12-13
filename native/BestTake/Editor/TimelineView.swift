@@ -6,115 +6,190 @@ struct TimelineView: View {
     var zoom: Double = 1
     var compact = false
 
-    var body: some View {
-        let total = max(m.total, 0.1)
-        GeometryReader { geo in
-            let labelW: CGFloat = compact ? 56 : 70
-            let avail = geo.size.width - labelW - 16
-            let pps = max(20, avail / total * zoom)          // points per second
-            let contentW = max(avail, total * pps)
-            HStack(alignment: .top, spacing: 0) {
-                VStack(alignment: .leading, spacing: 4) {
-                    Color.clear.frame(height: compact ? 22 : 30)
-                    if !m.p.texts.isEmpty { laneLabel("Text", h: 28) }
-                    HStack(spacing: 4) {
-                        Text("Video")
-                        Button { m.edit { $0.review.muteAll.toggle() } } label: {
-                            Image(systemName: m.p.review.muteAll ? "speaker.slash" : "speaker.wave.1").font(.system(size: 10))
-                                .frame(width: 20, height: 20)
-                                .background(RoundedRectangle(cornerRadius: 5).fill(BT.surface))
-                        }
-                        .buttonStyle(.plain).accessibilityLabel("Mute all clip sound")
-                    }
-                    .font(BT.font(11)).foregroundStyle(BT.muted).frame(height: compact ? 52 : 64)
-                }
-                .padding(.leading, compact ? 10 : 16)
-                .frame(width: labelW, alignment: .leading)
+    private var rulerH: CGFloat { compact ? 22 : 30 }
+    private var laneH: CGFloat { compact ? 52 : 64 }
+    private var labelW: CGFloat { compact ? 56 : 70 }
 
-                ScrollView(.horizontal, showsIndicators: true) {
-                    ZStack(alignment: .topLeading) {
-                        VStack(alignment: .leading, spacing: 4) {
-                            ruler(total: total, pps: pps, width: contentW)
-                            if !m.p.texts.isEmpty { textLane(pps: pps) }
-                            videoLane(pps: pps)
-                        }
-                        Rectangle().fill(Color.white).frame(width: 2)
-                            .frame(maxHeight: .infinity)
-                            .offset(x: m.time * pps)
-                            .allowsHitTesting(false)
-                    }
-                    .frame(width: contentW + 8, alignment: .leading)
-                    .contentShape(Rectangle())
-                    .gesture(DragGesture(minimumDistance: 0).onChanged { g in
-                        if g.startLocation.y < (compact ? 22 : 30) || abs(g.translation.width) > 4 { m.seek(g.location.x / pps) }
-                    })
-                }
+    var body: some View {
+        GeometryReader { geo in
+            content(width: geo.size.width)
+        }
+    }
+
+    private func content(width: CGFloat) -> some View {
+        let total = CGFloat(max(m.total, 0.1))
+        let avail: CGFloat = width - labelW - 16
+        let pps: CGFloat = max(20, avail / total * CGFloat(zoom))
+        let contentW: CGFloat = max(avail, total * pps)
+        return HStack(alignment: .top, spacing: 0) {
+            labels
+            ScrollView(.horizontal, showsIndicators: true) {
+                lanes(total: total, pps: pps, contentW: contentW)
             }
         }
     }
 
-    private func laneLabel(_ t: String, h: CGFloat) -> some View {
-        Text(t).font(BT.font(11)).foregroundStyle(BT.muted).frame(height: h)
+    private var labels: some View {
+        VStack(alignment: .leading, spacing: 4) {
+            Color.clear.frame(height: rulerH)
+            if !m.p.texts.isEmpty {
+                Text("Text").font(BT.font(11)).foregroundStyle(BT.muted).frame(height: 28)
+            }
+            HStack(spacing: 4) {
+                Text("Video")
+                Button { m.edit { $0.review.muteAll.toggle() } } label: {
+                    Image(systemName: m.p.review.muteAll ? "speaker.slash" : "speaker.wave.1").font(.system(size: 10))
+                        .frame(width: 20, height: 20)
+                        .background(RoundedRectangle(cornerRadius: 5).fill(BT.surface))
+                }
+                .buttonStyle(.plain).accessibilityLabel("Mute all clip sound")
+            }
+            .font(BT.font(11)).foregroundStyle(BT.muted).frame(height: laneH)
+        }
+        .padding(.leading, compact ? 10 : 16)
+        .frame(width: labelW, alignment: .leading)
     }
 
-    private func ruler(total: Double, pps: Double, width: Double) -> some View {
-        let step: Double = pps > 140 ? 0.5 : (pps > 60 ? 1 : 5)
-        let marks = Array(stride(from: 0.0, through: total, by: step))
+    private func lanes(total: CGFloat, pps: CGFloat, contentW: CGFloat) -> some View {
+        let playX: CGFloat = CGFloat(m.time) * pps
         return ZStack(alignment: .topLeading) {
-            Rectangle().fill(BT.border).frame(height: 1).offset(y: compact ? 21 : 29)
+            VStack(alignment: .leading, spacing: 4) {
+                TimelineRuler(total: total, pps: pps, width: contentW, height: rulerH)
+                if !m.p.texts.isEmpty { textLane(pps: pps) }
+                videoLane(pps: pps)
+            }
+            Rectangle().fill(Color.white).frame(width: 2)
+                .frame(maxHeight: .infinity)
+                .offset(x: playX)
+                .allowsHitTesting(false)
+        }
+        .frame(width: contentW + 8, alignment: .leading)
+        .contentShape(Rectangle())
+        .simultaneousGesture(scrub(pps: pps))
+    }
+
+    private func scrub(pps: CGFloat) -> some Gesture {
+        DragGesture(minimumDistance: 0).onChanged { g in
+            m.seek(Double(max(0, g.location.x) / pps))
+        }
+    }
+
+    private func textLane(pps: CGFloat) -> some View {
+        ZStack(alignment: .leading) {
+            ForEach(m.p.texts) { t in
+                TextBlock(t: t, pps: pps, selected: m.selectedText == t.id) {
+                    m.selectedText = t.id; m.selectedSeg = nil
+                }
+            }
+        }
+        .frame(height: 28, alignment: .leading)
+    }
+
+    private func videoLane(pps: CGFloat) -> some View {
+        let st = m.starts()
+        let segs = Array(m.shown.enumerated())
+        return ZStack(alignment: .leading) {
+            ForEach(segs, id: \.element.id) { pair in
+                SegmentBlock(s: pair.element, label: label(for: pair.offset), start: CGFloat(st[pair.element.id] ?? 0),
+                             pps: pps, height: laneH, selected: m.selectedSeg == pair.element.id) {
+                    m.selectedSeg = pair.element.id; m.selectedText = nil
+                }
+            }
+        }
+        .frame(height: laneH, alignment: .leading)
+    }
+
+    private func label(for i: Int) -> String {
+        if m.p.kind == .textPost, m.p.texts.indices.contains(i) { return m.p.texts[i].text }
+        return "Clip \(i + 1)"
+    }
+}
+
+struct TimelineRuler: View {
+    let total: CGFloat
+    let pps: CGFloat
+    let width: CGFloat
+    let height: CGFloat
+
+    var body: some View {
+        let step: CGFloat = pps > 140 ? 0.5 : (pps > 60 ? 1 : 5)
+        let marks: [CGFloat] = Array(stride(from: 0, through: total, by: step))
+        return ZStack(alignment: .topLeading) {
+            Rectangle().fill(BT.border).frame(height: 1).offset(y: height - 1)
             ForEach(marks, id: \.self) { t in
                 VStack(alignment: .leading, spacing: 2) {
-                    Text(step < 1 ? String(format: "%d:%04.1f", Int(t) / 60, t.truncatingRemainder(dividingBy: 60)) : btTime(t))
+                    Text(Self.label(Double(t), fine: step < 1))
                         .font(.system(size: 10, design: .monospaced)).foregroundStyle(BT.dim)
                     Rectangle().fill(BT.border2).frame(width: 1, height: 6)
                 }
                 .offset(x: t * pps + 2)
             }
         }
-        .frame(width: width, height: compact ? 22 : 30, alignment: .topLeading)
+        .frame(width: width, height: height, alignment: .topLeading)
     }
 
-    private func textLane(pps: Double) -> some View {
-        ZStack(alignment: .leading) {
-            ForEach(m.p.texts) { t in
-                Text(t.text).font(BT.font(11)).lineLimit(1)
-                    .padding(.horizontal, 8)
-                    .frame(width: max(24, (t.end - t.start) * pps - 2), height: 28, alignment: .leading)
-                    .background(RoundedRectangle(cornerRadius: 4).fill(Color(hex: 0x5C2A3C)))
-                    .overlay(RoundedRectangle(cornerRadius: 4).stroke(m.selectedText == t.id ? BT.accent : .clear, lineWidth: 2))
-                    .offset(x: t.start * pps)
-                    .onTapGesture { m.selectedText = t.id; m.selectedSeg = nil; m.seek(t.start) }
-            }
-        }
-        .frame(height: 28, alignment: .leading)
+    static func label(_ t: Double, fine: Bool) -> String {
+        fine ? String(format: "%d:%04.1f", Int(t) / 60, t.truncatingRemainder(dividingBy: 60)) : btTime(t)
+    }
+}
+
+struct TextBlock: View {
+    let t: BTTextOverlay
+    let pps: CGFloat
+    let selected: Bool
+    let tap: () -> Void
+
+    var body: some View {
+        let w: CGFloat = max(24, CGFloat(t.end - t.start) * pps - 2)
+        Text(t.text).font(BT.font(11)).lineLimit(1)
+            .padding(.horizontal, 8)
+            .frame(width: w, height: 28, alignment: .leading)
+            .background(RoundedRectangle(cornerRadius: 4).fill(Color(hex: 0x5C2A3C)))
+            .overlay(RoundedRectangle(cornerRadius: 4).stroke(selected ? BT.accent : Color.clear, lineWidth: 2))
+            .offset(x: CGFloat(t.start) * pps)
+            .onTapGesture(perform: tap)
+    }
+}
+
+struct SegmentBlock: View {
+    let s: BTSegment
+    let label: String
+    let start: CGFloat
+    let pps: CGFloat
+    let height: CGFloat
+    let selected: Bool
+    let tap: () -> Void
+
+    private var length: Double { s.keep ? s.playDuration : s.duration }
+    private var badge: String {
+        var b = String(format: "%.1fs", length)
+        if s.keep && s.speed != 1 { b += " · " + EditorModel.speedLabel(s.speed) }
+        return b
     }
 
-    private func videoLane(pps: Double) -> some View {
-        let st = m.starts()
-        return ZStack(alignment: .leading) {
-            ForEach(Array(m.shown.enumerated()), id: \.element.id) { i, s in
-                let w = (s.keep ? s.playDuration : s.duration) * pps
-                ZStack(alignment: .topLeading) {
-                    RoundedRectangle(cornerRadius: 6).fill(s.keep ? BT.surface2 : BT.surface)
-                    HStack(spacing: 4) {
-                        Text(m.p.kind == .textPost ? (m.p.texts.indices.contains(i) ? m.p.texts[i].text : "Clip \(i + 1)") : "Clip \(i + 1)").lineLimit(1)
-                        if s.muted { Image(systemName: "speaker.slash") }
-                        if s.flipped { Image(systemName: "arrow.left.and.right") }
-                    }
-                    .font(BT.font(11)).padding(6)
-                    Text(String(format: "%.1fs", s.keep ? s.playDuration : s.duration) + (s.speed != 1 && s.keep ? " · \(EditorModel.speedLabel(s.speed))" : ""))
-                        .font(BT.font(10, .semibold))
-                        .padding(.horizontal, 4).padding(.vertical, 1)
-                        .background(RoundedRectangle(cornerRadius: 3).fill(Color.black.opacity(0.6)))
-                        .frame(maxWidth: .infinity, maxHeight: .infinity, alignment: .bottomTrailing).padding(5)
-                }
-                .frame(width: max(8, w - 2), height: compact ? 52 : 64)
-                .overlay(RoundedRectangle(cornerRadius: 6).stroke(s.keep ? BT.accent : BT.border2, style: StrokeStyle(lineWidth: (m.selectedSeg == s.id) ? 3 : 2, dash: s.keep ? [] : [4, 3])))
-                .opacity(s.keep ? 1 : 0.5)
-                .offset(x: (st[s.id] ?? 0) * pps)
-                .onTapGesture { m.selectedSeg = s.id; m.selectedText = nil; m.seek((st[s.id] ?? 0) + 0.01) }
+    var body: some View {
+        let w: CGFloat = max(8, CGFloat(length) * pps - 2)
+        let border: Color = s.keep ? BT.accent : BT.border2
+        let dash: [CGFloat] = s.keep ? [] : [4, 3]
+        ZStack(alignment: .topLeading) {
+            RoundedRectangle(cornerRadius: 6).fill(s.keep ? BT.surface2 : BT.surface)
+            HStack(spacing: 4) {
+                Text(label).lineLimit(1)
+                if s.muted { Image(systemName: "speaker.slash") }
+                if s.flipped { Image(systemName: "arrow.left.and.right") }
             }
+            .font(BT.font(11)).padding(6)
+            Text(badge)
+                .font(BT.font(10, .semibold))
+                .padding(.horizontal, 4).padding(.vertical, 1)
+                .background(RoundedRectangle(cornerRadius: 3).fill(Color.black.opacity(0.6)))
+                .frame(maxWidth: .infinity, maxHeight: .infinity, alignment: .bottomTrailing)
+                .padding(5)
         }
-        .frame(height: compact ? 52 : 64, alignment: .leading)
+        .frame(width: w, height: height)
+        .overlay(RoundedRectangle(cornerRadius: 6).stroke(border, style: StrokeStyle(lineWidth: selected ? 3 : 2, dash: dash)))
+        .opacity(s.keep ? 1 : 0.5)
+        .offset(x: start * pps)
+        .onTapGesture(perform: tap)
     }
 }

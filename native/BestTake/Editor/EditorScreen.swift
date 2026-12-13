@@ -407,7 +407,7 @@ struct ExportSheet: View {
     @Environment(\.dismiss) private var dismiss
     var body: some View {
         VStack(alignment: .leading, spacing: 14) {
-            Text("Exporting").font(BT.font(18, .bold))
+            Text(m.exportedURL == nil ? "Exporting" : "Exported").font(BT.font(18, .bold))
             if let url = m.exportedURL {
                 Text("Saved to iCloud Drive › BestTake › Exports › \(url.deletingLastPathComponent().deletingLastPathComponent().lastPathComponent) › Approved")
                     .font(BT.font(13)).foregroundStyle(BT.muted)

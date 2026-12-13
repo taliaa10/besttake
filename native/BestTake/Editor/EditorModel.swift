@@ -229,7 +229,8 @@ final class EditorModel: ObservableObject {
             try vt.insertTimeRange(srcRange, of: srcV, at: cursor)
             if let at, let srcA { try at.insertTimeRange(srcRange, of: srcA, at: cursor) }
             let speed = s.keep ? s.speed : 1
-            let outDur = CMTime(seconds: s.duration / speed, preferredTimescale: 600)
+            // exact durations, so the pieces butt up with no gap (a gap makes the preview go black)
+            let outDur = speed == 1 ? srcRange.duration : CMTimeMultiplyByFloat64(srcRange.duration, multiplier: 1 / speed)
             if speed != 1 {
                 let r = CMTimeRange(start: cursor, duration: srcRange.duration)
                 vt.scaleTimeRange(r, toDuration: outDur)
@@ -253,6 +254,11 @@ final class EditorModel: ObservableObject {
             ins.layerInstructions = [layer]
             instructions.append(ins)
             cursor = cursor + outDur
+        }
+        // the last instruction must reach the very end of the composition
+        if let last = instructions.last {
+            let end = comp.duration
+            last.timeRange = CMTimeRange(start: last.timeRange.start, end: max(end, last.timeRange.end))
         }
         if let audioParams { mixParams.append(audioParams) }
         let video = AVMutableVideoComposition()

@@ -233,7 +233,7 @@ struct FlowChips: View {
     enum Tone { case plain, ok, warn }
     let chips: [(String, Tone)]
     var body: some View {
-        HStack(spacing: 6) {
+        WrapLayout(spacing: 6) {
             ForEach(Array(chips.enumerated()), id: \.offset) { _, c in
                 Text(c.0).font(BT.font(12, c.1 == .plain ? .regular : .medium)).lineLimit(1)
                     .foregroundStyle(c.1 == .ok ? Color(hex: 0x7FE0B5) : c.1 == .warn ? BT.amber : Color(hex: 0xC9C9D3))
@@ -281,3 +281,30 @@ struct PickedMovie: Transferable {
     }
 }
 #endif
+
+/// Lays children out in rows, wrapping to the next line when a row is full (like CSS flex-wrap).
+struct WrapLayout: Layout {
+    var spacing: CGFloat = 6
+    func sizeThatFits(proposal: ProposedViewSize, subviews: Subviews, cache: inout ()) -> CGSize {
+        let maxW = proposal.width ?? .infinity
+        var x: CGFloat = 0, y: CGFloat = 0, rowH: CGFloat = 0, widest: CGFloat = 0
+        for v in subviews {
+            let s = v.sizeThatFits(.unspecified)
+            if x > 0 && x + s.width > maxW { y += rowH + spacing; x = 0; rowH = 0 }
+            x += s.width + spacing
+            rowH = max(rowH, s.height)
+            widest = max(widest, x - spacing)
+        }
+        return CGSize(width: min(widest, maxW), height: y + rowH)
+    }
+    func placeSubviews(in bounds: CGRect, proposal: ProposedViewSize, subviews: Subviews, cache: inout ()) {
+        var x = bounds.minX, y = bounds.minY, rowH: CGFloat = 0
+        for v in subviews {
+            let s = v.sizeThatFits(.unspecified)
+            if x > bounds.minX && x + s.width > bounds.maxX { y += rowH + spacing; x = bounds.minX; rowH = 0 }
+            v.place(at: CGPoint(x: x, y: y), proposal: ProposedViewSize(s))
+            x += s.width + spacing
+            rowH = max(rowH, s.height)
+        }
+    }
+}
