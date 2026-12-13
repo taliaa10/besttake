@@ -1,0 +1,369 @@
+[
+ {
+  "id": "classic",
+  "name": "Before → Reveal → B-roll (original)",
+  "color": "#8A8A99",
+  "slots": [
+   {
+    "name": "Before",
+    "section": "before",
+    "shot": "doorway",
+    "hint": "POV: me before…",
+    "lines": []
+   },
+   {
+    "name": "Reveal",
+    "section": "reveal",
+    "shot": "kitchen_drink",
+    "hint": "and now 👀",
+    "lines": []
+   },
+   {
+    "name": "B-roll",
+    "section": "broll",
+    "shot": "broll",
+    "hint": "what I use",
+    "lines": []
+   }
+  ],
+  "captions": []
+ },
+ {
+  "id": "not_lying",
+  "name": "\"{celeb} was NOT lying\"",
+  "color": "#F97316",
+  "note": "Biggest viral hit · converts best",
+  "slots": [
+   {
+    "name": "Hook",
+    "section": "before",
+    "shot": "doorway",
+    "hint": "doorway, hand over mouth",
+    "lines": [
+     "{celeb} was NOT lying 😳",
+     "unfortunately {celeb} was NOT lying",
+     "Y'all, {celeb} was NOT lying",
+     "turns out {celeb} was NOT lying 😳",
+     "so {celeb} was NOT lying?"
+    ]
+   },
+   {
+    "name": "Reveal",
+    "section": "reveal",
+    "shot": "kitchen_drink",
+    "hint": "kitchen, making it",
+    "lines": [
+     "started lymphatic drainage cause I refused to go into 2027 the same 😮‍💨",
+     "started lymphatic drainage cs even at 35 imma just keep getting finer 😮‍💨"
+    ]
+   },
+   {
+    "name": "B-roll",
+    "section": "broll",
+    "shot": "broll",
+    "hint": "dropper into the glass",
+    "lines": [
+     "one dropper a day stay consistent ;)",
+     "it's cheap rn but I think the sale is about to end 😩"
+    ]
+   }
+  ],
+  "captions": [
+   "no but why is it so low rn? 😭",
+   "how are y'all getting it for so low rn? 😭",
+   "this is insane 🥹 dk how it's so low??"
+  ]
+ },
+ {
+  "id": "thank_you",
+  "name": "\"Thank you {celeb}\"",
+  "color": "#E8458B",
+  "note": "Most consistent views · one clip",
+  "slots": [
+   {
+    "name": "Main clip",
+    "section": "reveal",
+    "shot": "kitchen_dance",
+    "hint": "kitchen, dancing / making it",
+    "lines": [
+     "everyone tell {celeb} thank you rn (u will be on the toilet)",
+     "Thank you {celeb} (yes u will be on the toilet 😅)",
+     "everyone tell {celeb} thank you rn",
+     "Thank you {celeb}"
+    ]
+   },
+   {
+    "name": "End",
+    "section": "broll",
+    "shot": "broll",
+    "hint": "holding the Mix up",
+    "lines": [
+     "the bundle is literally pennies rn 😭"
+    ]
+   }
+  ],
+  "captions": [
+   "ngl I didn't think it would work fr 😭",
+   "thank u girl for pmo 🥹",
+   "seriously how are y'all getting it for so low rn? 🥹",
+   "ngl she ate with that one lil thing 🥲"
+  ]
+ },
+ {
+  "id": "pov",
+  "name": "\"pov: u listened to {celeb}'s advice\"",
+  "color": "#8B5CF6",
+  "note": "Strong and consistent",
+  "slots": [
+   {
+    "name": "Hook",
+    "section": "before",
+    "shot": "mirror",
+    "hint": "hands on hips, stomach showing",
+    "lines": [
+     "pov: u listened to {celeb}'s advice 🤔"
+    ]
+   },
+   {
+    "name": "Reveal",
+    "section": "reveal",
+    "shot": "kitchen_drink",
+    "hint": "kitchen, holding the drops",
+    "lines": [
+     "and drained your lymphatic system 😮‍💨"
+    ]
+   },
+   {
+    "name": "B-roll",
+    "section": "broll",
+    "shot": "broll",
+    "hint": "dropper B-roll + arrow",
+    "lines": [
+     "it's cheap rn but I think the sale is about to end 😩"
+    ]
+   }
+  ],
+  "captions": [
+   "thank u girl for pmo 🥹",
+   "hold on cs i didn't think it would work fr 😭",
+   "no but why is it so low rn? 😭"
+  ]
+ },
+ {
+  "id": "hype",
+  "name": "\"Thanks to {celeb}… HYPE\"",
+  "color": "#0EA5E9",
+  "note": "One big hit, mixed since",
+  "slots": [
+   {
+    "name": "Hook",
+    "section": "before",
+    "shot": "doorway",
+    "hint": "doorway, regretful look",
+    "lines": [
+     "Thanks to {celeb} you fell for the lymphatic drainage HYPE 😩"
+    ]
+   },
+   {
+    "name": "Reveal",
+    "section": "reveal",
+    "shot": "kitchen_drink",
+    "hint": "drinking / stirring",
+    "lines": [
+     "and got the bundle everyone is using to get tea af for 2027 😮‍💨"
+    ]
+   },
+   {
+    "name": "B-roll",
+    "section": "broll",
+    "shot": "broll",
+    "hint": "product B-roll",
+    "lines": [
+     "one dropper a day stay consistent ;)",
+     "the bundle is literally pennies rn 😭"
+    ]
+   }
+  ],
+  "captions": [
+   "why y'all ain't say nun bout this? 🤔"
+  ]
+ },
+ {
+  "id": "stock",
+  "name": "Back in stock + deadline",
+  "color": "#F59E0B",
+  "note": "Your July 8.6M video is this one",
+  "slots": [
+   {
+    "name": "Hook",
+    "section": "reveal",
+    "shot": "kitchen_drink",
+    "hint": "kitchen, sipping",
+    "lines": [
+     "When the {event} is in {weeks} and ur magic potion is back in stock so u know what u gotta do",
+     "When the {event} is in {weeks} and your little hack is back in stock",
+     "When 2027 is around the corner and ur magic potion is finally back in stock so u know what u gotta do 😏"
+    ]
+   },
+   {
+    "name": "B-roll",
+    "section": "broll",
+    "shot": "broll",
+    "hint": "drink B-roll + arrow",
+    "lines": [
+     "the sale is going crazy rn but I think it's ending soon 😩"
+    ]
+   }
+  ],
+  "captions": [
+   "hold on cs i didn't think it would work fr 😭",
+   "not playing in 2027 😌"
+  ]
+ },
+ {
+  "id": "regret",
+  "name": "Fake regret",
+  "color": "#F43F5E",
+  "slots": [
+   {
+    "name": "Hook",
+    "section": "reveal",
+    "shot": "kitchen_drink",
+    "hint": "drinking",
+    "lines": [
+     "when u actually fell for the Leefar cutting mix HYPE and start to REGRET it… 😩"
+    ]
+   },
+   {
+    "name": "Reveal",
+    "section": "reveal",
+    "shot": "kitchen_dance",
+    "hint": "bottles on your head",
+    "lines": [
+     "cs u didn't get the bundle that everyone's using to get TEA 😮‍💨"
+    ]
+   }
+  ],
+  "captions": [
+   "why y'all ain't say nun bout this? 😭"
+  ]
+ },
+ {
+  "id": "car",
+  "name": "Car glow-up selfie",
+  "color": "#10B981",
+  "slots": [
+   {
+    "name": "Hook",
+    "section": "before",
+    "shot": "car",
+    "hint": "car selfie",
+    "lines": [
+     "you look so different now",
+     "Started lymphatic drainage to get rid of my 2 biggest insecurities",
+     "rare aesthetic: you decided to take lymphatic drainage dead serious"
+    ]
+   },
+   {
+    "name": "Reveal",
+    "section": "reveal",
+    "shot": "kitchen_drink",
+    "hint": "drops toward the camera",
+    "lines": [
+     "and de-puffed my bloated face"
+    ]
+   }
+  ],
+  "captions": [
+   "I seriously could cry. Y'all don't understand. 🥹😭🙏🏾",
+   "y'all are lucky it's so low rn 😭"
+  ]
+ },
+ {
+  "id": "holiday",
+  "name": "Holiday overeating",
+  "color": "#84CC16",
+  "slots": [
+   {
+    "name": "Hook",
+    "section": "before",
+    "shot": "doorway",
+    "hint": "doorway, pained funny face",
+    "lines": [
+     "Did wayyy too much for {holiday} 🥴"
+    ]
+   },
+   {
+    "name": "Reveal",
+    "section": "reveal",
+    "shot": "kitchen_drink",
+    "hint": "dropper into your mouth",
+    "lines": [
+     "one dropper daily just stay consistent 🙏"
+    ]
+   }
+  ],
+  "captions": [
+   "how are y'all getting it for so low rn? 😭"
+  ]
+ },
+ {
+  "id": "oneoff",
+  "name": "One-liners",
+  "color": "#14B8A6",
+  "slots": [
+   {
+    "name": "Main clip",
+    "section": "reveal",
+    "shot": "kitchen_dance",
+    "hint": "kitchen, holding it up",
+    "lines": [
+     "ur not fat, ur inflamed (thx {celeb})",
+     "Can someone explain how tf one stick and one dropper unlocked a cheat code? 🤔",
+     "I'm obsessed…"
+    ]
+   },
+   {
+    "name": "B-roll",
+    "section": "broll",
+    "shot": "broll",
+    "hint": "dropper B-roll + arrow",
+    "lines": []
+   }
+  ],
+  "captions": [
+   "no but why is it so low rn? 😭",
+   "literally insane 😭"
+  ]
+ },
+ {
+  "id": "runway",
+  "name": "Runway / supermodel",
+  "color": "#64748B",
+  "note": "Made $0 so far · not in the daily 10",
+  "slots": [
+   {
+    "name": "Hook",
+    "section": "before",
+    "shot": "runway",
+    "hint": "runway footage",
+    "lines": [
+     "how the girlies are gonna be moving once they get on this",
+     "how to never bloat like a supermodel"
+    ]
+   },
+   {
+    "name": "B-roll",
+    "section": "broll",
+    "shot": "broll",
+    "hint": "stick + dropper",
+    "lines": [
+     "one dropper daily stay consistent 😮‍💨"
+    ]
+   }
+  ],
+  "captions": [
+   "The girlies at VS got it figured it out."
+  ]
+ }
+]

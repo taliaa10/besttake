@@ -1,0 +1,245 @@
+# Every BestTake control (from the artifact code)
+
+Generated from artifact/index.html + deskui.js + mobile.js. Native must have every one of these (tick in FEATURES.md as ported).
+
+## Screens (index.html)
+
+### Home
+- `button` #productsBtn: Products & settings
+- `button` #installBtn: Install as Mac app
+- `button`: Talking heads
+- `button`: Text posts
+- `label`: Choose files
+- `button` #inboxBtn: Check now
+- `label`: choose the folder
+- `button` #tpDaily: ✨ Make today's posts — One draft per framework in your daily lineup
+- `button` #tpDailyOpts: ▾ — Change how many, product, lineup
+- `input` #tpSearch: Search clips
+- `select` #tpFilter: Show clips for product
+- `select` #tpLibMode: Sort the library by
+- `button` #tpSelect: Select — Select several clips. Or drag a box over them, or ⌘-click / Shift-click.
+- `button` #tpNewSec: + New section
+- `button` #tpBulkAll: All
+- `button` #tpBulkNone: None
+- `select` #tpBulkMove: Move selected clips to a section
+- `select` #tpBulkProd: Set product for selected clips
+- `button` #tpBulkStar: ★ Star
+- `button` #tpBulkDel: Delete
+- `button` #tpBulkDone: Done
+- `label`: Framework
+- `select` #tpFw: 
+- `button` #tpTrakr: Trakr copy
+- `select` #tpProduct: 
+- `button` #tpCapNext: Next caption
+- `textarea` #tpCaption: Caption for TikTok (optional)
+- `button` #tpSndNext: Next sound
+- `select` #tpSound: Sound to add in TikTok
+- `input` #tpSndName: Sound name, e.g. Dance For You · bry
+- `input` #tpSndUrl: TikTok sound link (optional)
+- `button` #tpSndCancel: Cancel
+- `button` #tpSndSave: Save sound
+- `button` #tpShuffleAll: Shuffle all
+- `button` #tpMake: Make video
+
+### Editor
+- `button` #procStop: Stop
+- `button` #procRetry: Try again
+- `button` #procBack: Back to projects
+- `button` #backBtn: Back to projects
+- `input` #projName: Project name
+- `button` #collapseAll: Collapse all
+- `label`: Blend the sound a little across each cut
+- `input`: Overlap
+- `button` #reportBtn: Report — Something cut wrong? Save a report for Claude
+- `summary`: POST DETAILS
+- `summary`: SOUNDS
+- `button` #siPlay: Preview this sound
+- `label`: Volume
+- `input` #siVol: 
+- `input` #siDuck: Lower my voice under it
+- `label`: Fade in (s)
+- `input` #siFin: 
+- `label`: Fade out (s)
+- `input` #siFout: 
+- `button` #siDel: Remove from video
+- `input` #sndSearch: Search sounds
+- `label`: Import
+- `button`: Favorites
+- `button`: My sounds
+- `button`: Starter pack
+- `summary`: QUICK ACTIONS
+- `button`: Reset
+- `button`: Small
+- `button`: Medium
+- `button`: Large
+- `button`: In
+- `button`: Out
+- `button`: Reset
+- `button`: Small
+- `button`: Medium
+- `button`: Large
+- `button`: In
+- `button`: Out
+- `button`: Reset
+- `button`: Small
+- `button`: Medium
+- `button`: Large
+- `summary`: SPEED
+- `button`: 0.5x
+- `button`: 0.75x
+- `button`: 1x
+- `button`: 1.1x
+- `button`: 1.2x
+- `button`: 1.25x
+- `button`: 1.3x
+- `button`: 1.4x
+- `button`: 1.5x
+- `button`: 1.75x
+- `button`: 2x
+- `label`: Custom
+- `input` #spdRange: 
+- `button` #spdAll: Apply this speed to all clips
+- `summary`: CAPTIONS
+- `input` #capOn: Show captions
+- `label`: Words per caption
+- `input` #capWords: 
+- `label`: Size
+- `input` #capSize: 
+- `label`: Position
+- `input` #capY: 
+- `input` #capUpper: ALL CAPS
+- `label`: Color
+- `input` #capColor: 
+- `button`: Fill 9:16
+- `button`: Fit (bars)
+- `label`: Text
+- `textarea` #pText: 
+- `label`: Size
+- `input` #pSize: 
+- `label`: Text
+- `input` #pColor: 
+- `label` #pBgWrap: Box
+- `input` #pBg: 
+- `label`: Size
+- `input` #pW: 
+- `label`: Color
+- `input` #pStkColor: 
+- `label`: Rotation
+- `button` #pRot0: Reset
+- `input` #pRot: 
+- `button` #pDelete: Delete
+- `button` #zbDone: Apply
+- `button` #zbCancel: Cancel
+- `button` #playBtn: Play
+- `input` #skipCuts: Skip cuts
+- `button` #pzOut: − — Zoom out
+- `button` #pzPct: 100% — Back to full view
+- `button` #pzIn: + — Zoom in
+- `button` #txToggle: Hide transcript
+- `button` #txOpen: Show transcript
+- `button` #splitBtn: Split at playhead
+- `button` #toggleBtn: Cut / restore clip (Delete)
+- `button` #flipBtn: Flip clip (mirror)
+- `button` #addText: Add text
+- `label`: Add image
+- `button` #addClip: Add a clip from any section (Product demo, B-roll…)
+- `button` #replaceClip: Replace the selected clip with one from any section
+- `button` #addSticker: Add animated sticker
+- `button` #hoverBtn: Hover preview
+- `button` #undoBtn: Undo (Cmd+Z)
+- `button` #redoBtn: Redo (Shift+Cmd+Z)
+- `button` #recutBtn: Re-run AI cut
+- `input` #zoom: 
+- `button` #approveHomeBtn: Approve & exit — Approve and go back to your videos (⇧⌘↩)
+- `button` #approveExitBtn: Approve & exit — Approve and go back to your videos
+- `button` #approveBtn: Approve — Product, caption and approve
+- `button` #exportBtn: Export — Export 9:16 MP4
+- `button` #exSave: Save MP4
+- `button` #exInspect: Quality inspector
+- `button` #exClose: Done
+- `button` #exErrClose: Close
+- `button` #exCancel: Cancel
+- `input` #prFind: Search your products…
+- `button` #prSheetDl: Download sheet
+- `label`: Import sheet
+- `button` #vqInstall: Set up FFmpeg
+- `label`: Renderer
+- `select` #vqEngine: 
+- `label`: Resolution
+- `select` #vqRes: 
+- `label`: Frame rate
+- `select` #vqFps: 
+- `label`: Quality
+- `select` #vqCrf: 
+- `label`: Encoder speed
+- `select` #vqPreset: 
+- `summary` #prAddToggle: + Add a product
+- `label`: Product name
+- `input` #prName: LeeFar Cutting Mix
+- `label`: Brand (folder name)
+- `input` #prBrand: Leefar
+- `label`: Product ID
+- `input` #prId: From the product's TikTok Shop link
+- `label`: Shop name
+- `input` #prShop: As it shows in TikTok Shop
+- `label`: Link name (max 30)
+- `input` #prLink: LeeFar Cutting Mix
+- `label`: Usual hashtags
+- `input` #prTags: #leefar #cuttingmix
+- `button` #prClear: Clear
+- `button` #prSaveOne: Save product
+- `label`: CONTENT FOLDER
+- `input` #prDir: 
+- `label`: BUTTON NAMES TO PICK FROM
+- `textarea` #prNames: 
+- `label`: UPLOADER
+- `input` #prUp: 
+- `button` #lrReset: Reset
+- `input` #lrOn: Use what it learned on new videos
+- `button` #prDone: Done
+- `button` #bxCancel: Cancel
+- `button` #bxDrafts: Open TikTok drafts
+- `button` #bxHome: Go to home screen
+- `button` #bxClose: Close
+- `button` #askNo: Cancel
+- `button` #askYes: OK
+
+## Mac editor rail tabs (deskui.js)
+- Details
+- Text
+- Sounds
+- Captions
+- Quick
+- Frame
+- Transcript
+- Copy
+
+## Mac right panel: Clip buttons (deskui.js)
+- Split
+- Cut / restore
+- Flip
+- Mute clip / Unmute clip
+- + Speed section, + selected text/picture/sound settings
+
+## Phone editor bottom tools (mobile.js)
+- Split
+- Cut
+- Flip
+- Mute
+- Speed
+- Add text
+- Edit text
+- Image
+- Sounds
+- Captions
+- Quick
+- Frame
+- Transcript
+- Re-cut
+- Details
+
+## Phone editor control row (mobile.js)
+- time · Play · Undo · Redo · TikTok view · Details
+
+## Phone top bar
+- Back · project name · Export · Approve
