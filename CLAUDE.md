@@ -12,8 +12,12 @@ Owner: Lia (not a developer; gives direction). Explain changes in plain words.
 3. Read the files you're about to touch.
 4. Work on a branch off `dev`, never straight on `main`.
 
-## Syncing the artifact (do this after every artifact update)
-1. Copy all artifact files into `artifact/` exactly (same paths).
+## Syncing the artifact (automatic: never wait for Lia to ask)
+- Artifact: "BestTake – AI Video Editor", slug `652c8da5-bb6f-4736-b1db-daa85cf212b6`.
+- Any chat that edits the artifact syncs right after publishing. A daily scheduled task also catches anything missed.
+- `artifact/.version` holds the last synced artifact version. If the live version differs, sync.
+- Sync commits go to `dev`.
+1. Copy all artifact files into `artifact/` exactly (same paths, add new files, remove deleted ones). Update `artifact/.version`.
 2. Commit with a message saying what changed ("Artifact: added X").
 3. Add a line to the Feature log in `FEATURES.md` with the date, and add it to the parity checklist as ⬜ Mac / ⬜ iPhone.
 
