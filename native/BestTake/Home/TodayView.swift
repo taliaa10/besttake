@@ -610,7 +610,8 @@ struct SwipeReview: View {
     private func actions(_ p: BTProject) -> some View {
         HStack(spacing: 10) {
             Button { open(p.id) } label: {
-                Label("Fix", systemImage: "pencil").font(BT.font(15, .semibold)).frame(maxWidth: .infinity).frame(height: 54)
+                Label("Fix", systemImage: "pencil").font(BT.font(15, .semibold)).lineLimit(1).fixedSize()
+                    .frame(width: 120, height: 54)
                     .background(Capsule().fill(Color.white.opacity(0.14))).contentShape(Capsule())
             }
             .buttonStyle(.plain).foregroundStyle(.white)
@@ -620,7 +621,6 @@ struct SwipeReview: View {
                     .background(Capsule().fill(approvedIDs.contains(p.id) ? BT.green : BT.accent)).contentShape(Capsule())
             }
             .buttonStyle(.plain).foregroundStyle(BT.onAccent)
-            .layoutPriority(1)
             .disabled(approvedIDs.contains(p.id))
         }
         .padding(.horizontal, tiktok ? 16 : 0)
