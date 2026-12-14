@@ -191,3 +191,16 @@ let isPhone = true
 #else
 let isPhone = false
 #endif
+
+#if os(iOS)
+import AVFoundation
+/// iPhone audio: play video sound like a video app, even with the ring/silent switch on silent.
+/// (By default iOS treats an app's sound as "ambient", muted by the switch; the camera also leaves it in recording mode.)
+enum BTAudio {
+    static func playback() {
+        let s = AVAudioSession.sharedInstance()
+        try? s.setCategory(.playback, mode: .moviePlayback, options: [])
+        try? s.setActive(true)
+    }
+}
+#endif

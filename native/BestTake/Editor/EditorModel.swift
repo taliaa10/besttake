@@ -309,6 +309,9 @@ final class EditorModel: ObservableObject {
 
     func preview(_ s: BTSoundItem) {
         guard let u = library.soundURL(s) else { return }
+        #if os(iOS)
+        BTAudio.playback()
+        #endif
         previewPlayer = try? AVAudioPlayer(contentsOf: u)
         previewPlayer?.play()
     }
@@ -390,6 +393,9 @@ final class EditorModel: ObservableObject {
     // MARK: Playback
 
     func togglePlay() {
+        #if os(iOS)
+        BTAudio.playback()
+        #endif
         if player.rate != 0 { player.pause() } else {
             if time >= total - 0.05 { seek(0) }
             player.play()

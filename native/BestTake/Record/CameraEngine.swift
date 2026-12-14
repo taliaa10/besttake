@@ -81,6 +81,7 @@ final class CameraEngine: NSObject, AVCaptureVideoDataOutputSampleBufferDelegate
     func stop() {
         sessionQueue.async {
             if self.session.isRunning { self.session.stopRunning() }
+            BTAudio.playback()          // back to playing sound out loud for the editor
         }
     }
 
