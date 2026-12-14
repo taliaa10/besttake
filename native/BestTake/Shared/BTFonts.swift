@@ -6,10 +6,12 @@ import CoreText
 enum BTFonts {
     static let medium = "TikTokSans-Medium"
     static let bold = "TikTokSans-Bold"
+    static let regular = "TikTokSans-Regular"
+    static let semibold = "TikTokSans-SemiBold"
 
     /// Registers the bundled fonts for this app (both platforms). Call once at launch.
     static func register() {
-        for name in [medium, bold] {
+        for name in [medium, bold, regular, semibold] {
             if let url = Bundle.main.url(forResource: name, withExtension: "ttf") {
                 CTFontManagerRegisterFontsForURL(url as CFURL, .process, nil)
             }
@@ -21,6 +23,11 @@ enum BTFonts {
 
     /// CSS font-weight → the nearest bundled weight (500 or 700).
     static func video(_ size: CGFloat, weight: Int) -> Font { .custom(weight >= 600 ? bold : medium, fixedSize: size) }
+
+    /// TikTok's own screen (names, captions, counts): Regular 400 · Medium 500 · SemiBold 600 · Bold 700.
+    static func ui(_ size: CGFloat, weight: Int = 400) -> Font {
+        .custom(weight >= 700 ? bold : weight >= 600 ? semibold : weight >= 500 ? medium : regular, fixedSize: size)
+    }
 
     static func ctFont(_ size: CGFloat) -> CTFont { CTFontCreateWithName(medium as CFString, size, nil) }
 }

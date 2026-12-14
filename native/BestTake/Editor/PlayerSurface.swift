@@ -140,7 +140,7 @@ struct TikTokViewOverlay: View {
         ZStack(alignment: .topLeading) {
             // status bar: 8:00 · signal · battery
             HStack(spacing: 1.6 * cw) {
-                Text("8:00").font(BTFonts.video(4.2 * cw, weight: 600)).frame(maxWidth: .infinity, alignment: .leading)
+                Text("8:00").font(BTFonts.ui(4.2 * cw, weight: 600)).frame(maxWidth: .infinity, alignment: .leading)
                 HStack(alignment: .bottom, spacing: 0.5 * cw) {
                     ForEach(0..<4) { i in RoundedRectangle(cornerRadius: 0.2 * cw).frame(width: 0.7 * cw, height: CGFloat(i + 1) * 0.6 * cw + 0.4 * cw) }
                 }
@@ -164,7 +164,7 @@ struct TikTokViewOverlay: View {
                     Text("Following").foregroundStyle(Color.white.opacity(0.7))
                     Text("For You").overlay(alignment: .bottom) { Capsule().fill(Color.white).frame(width: 4.4 * cw, height: 0.6 * cw).offset(y: 1.4 * cw) }
                 }
-                .font(BTFonts.video(4.3 * cw, weight: 600))
+                .font(BTFonts.ui(4.3 * cw, weight: 600))
                 Spacer()
                 SVGShape("M17.5 11a6.5 6.5 0 1 1-13 0a6.5 6.5 0 1 1 13 0z M16 16l4.5 4.5").stroke(Color.white, style: StrokeStyle(lineWidth: 2.4, lineCap: .round))
                     .frame(width: 6.4 * cw, height: 6.4 * cw).opacity(0.95)
@@ -172,18 +172,21 @@ struct TikTokViewOverlay: View {
             .padding(.horizontal, 4 * cw)
             .frame(width: w).offset(y: 7.4 * ch - 3.2 * cw)
             // right rail
-            VStack(spacing: 4.2 * cw) {
+            VStack(spacing: 3.6 * cw) {
                 ZStack(alignment: .bottom) {
                     Circle().fill(Color(hex: 0xFF6F96)).overlay(Circle().stroke(Color.white, lineWidth: 0.5 * cw))
-                        .overlay(Text(String(handle.first ?? "L").uppercased()).font(BTFonts.video(5 * cw, weight: 700)))
+                        .overlay(Text(String(handle.first ?? "L").uppercased()).font(BTFonts.ui(5 * cw, weight: 700)))
                         .frame(width: 11.5 * cw, height: 11.5 * cw)
                     Circle().fill(Color(hex: 0xFE2C55)).frame(width: 5 * cw, height: 5 * cw)
-                        .overlay(Text("+").font(BTFonts.video(4 * cw, weight: 700)))
+                        .overlay(Text("+").font(BTFonts.ui(4 * cw, weight: 700)))
                         .offset(y: 2.6 * cw)
                 }
                 .padding(.bottom, 2.4 * cw)
-                ForEach(Self.icons, id: \.self) { d in
-                    SVGShape(d).fill(Color.white, style: FillStyle(eoFill: true)).frame(width: 9 * cw, height: 9 * cw)
+                ForEach(Array(Self.icons.enumerated()), id: \.offset) { i, d in
+                    VStack(spacing: 0.8 * cw) {
+                        SVGShape(d).fill(Color.white, style: FillStyle(eoFill: true)).frame(width: 8.2 * cw, height: 8.2 * cw)
+                        Text(Self.counts[i]).font(BTFonts.ui(3.1 * cw, weight: 600)).lineLimit(1).fixedSize()
+                    }
                 }
                 Circle()
                     .fill(RadialGradient(stops: [.init(color: Color(hex: 0x444444), location: 0), .init(color: Color(hex: 0x444444), location: 0.22), .init(color: Color(hex: 0x111111), location: 0.24), .init(color: Color(hex: 0x111111), location: 0.6), .init(color: Color(hex: 0x333333), location: 0.62)], center: .center, startRadius: 0, endRadius: 3.4 * cw))
@@ -201,19 +204,20 @@ struct TikTokViewOverlay: View {
                     HStack(spacing: 1.6 * cw) {
                         SVGShape("M3 4h2.4l2.2 10.2a1.5 1.5 0 0 0 1.5 1.2h8.3a1.5 1.5 0 0 0 1.4-1.1L20.5 8H6.3 M11 19.5a1.5 1.5 0 1 1-3 0a1.5 1.5 0 1 1 3 0z M18.5 19.5a1.5 1.5 0 1 1-3 0a1.5 1.5 0 1 1 3 0z").fill(Color.white)
                             .padding(0.8 * cw).frame(width: 5 * cw, height: 5 * cw)
-                            .background(RoundedRectangle(cornerRadius: 1 * cw).fill(Color(hex: 0xF7A600)))
-                        Text(btn).font(BTFonts.video(3.5 * cw, weight: 600)).lineLimit(1)
+                            .background(RoundedRectangle(cornerRadius: 1 * cw).fill(Color(hex: 0xFF6B2C)))
+                        Text(btn).font(BTFonts.ui(3.6 * cw, weight: 600)).lineLimit(1)
                     }
-                    .padding(.leading, 1.4 * cw).padding(.trailing, 2.4 * cw).padding(.vertical, 1.2 * cw)
-                    .background(RoundedRectangle(cornerRadius: 1.4 * cw).fill(Color.black.opacity(0.38)))
+                    .padding(.leading, 1.2 * cw).padding(.trailing, 3 * cw).padding(.vertical, 1.1 * cw)
+                    .background(RoundedRectangle(cornerRadius: 1.2 * cw).fill(Color(white: 0.16).opacity(0.62)))
                     .padding(.bottom, 1 * cw)
                 }
-                Text(handle).font(BTFonts.video(4.1 * cw, weight: 700))
-                Text(cap).font(BTFonts.video(3.6 * cw)).lineSpacing(0.3 * 3.6 * cw * 0.5).lineLimit(2)
+                (Text(handle).font(BTFonts.ui(3.9 * cw, weight: 600))
+                 + Text(" · " + Self.postDate).font(BTFonts.ui(3.6 * cw)).foregroundColor(.white.opacity(0.6)))
+                Text(cap).font(BTFonts.ui(3.6 * cw, weight: 400)).lineSpacing(0.25 * 3.6 * cw).lineLimit(2)
                 HStack(spacing: 1.4 * cw) {
                     SVGShape("M9 18.5V6l11-2.5v12 M9 18.5a2.5 2.5 0 1 1-5 0a2.5 2.5 0 1 1 5 0z M20 15.5a2.5 2.5 0 1 1-5 0a2.5 2.5 0 1 1 5 0z M9 6l11-2.5v3L9 9z").fill(Color.white)
                         .frame(width: 3.6 * cw, height: 3.6 * cw)
-                    Text("original sound - \(handle)").font(BTFonts.video(3.4 * cw)).lineLimit(1)
+                    Text("original sound - \(handle)").font(BTFonts.ui(3.4 * cw, weight: 400)).lineLimit(1)
                 }
             }
             .padding(.leading, 3.4 * cw).padding(.trailing, 20 * cw).padding(.bottom, 2.6 * ch + bottomInset)
@@ -221,9 +225,14 @@ struct TikTokViewOverlay: View {
         }
         .frame(width: w, height: h, alignment: .topLeading)
         .foregroundStyle(.white)
-        .shadow(color: .black.opacity(0.35), radius: 1, y: 1)
+        .shadow(color: .black.opacity(0.28), radius: 1.5, y: 0.5)
         .allowsHitTesting(false)
     }
+
+    /// What TikTok shows under each rail icon on a new post.
+    static let counts = ["0", "Add 1st", "0", "Share"]
+    /// Today, the way TikTok writes it (12-13).
+    static var postDate: String { let c = Calendar.current.dateComponents([.month, .day], from: Date()); return "\(c.month ?? 1)-\(c.day ?? 1)" }
 
     static let icons = [
         "M12 21s-7.5-4.6-9.6-9.2C.9 8.4 3 4.5 6.8 4.5c2.2 0 3.6 1.2 5.2 3 1.6-1.8 3-3 5.2-3 3.8 0 5.9 3.9 4.4 7.3C19.5 16.4 12 21 12 21z",
