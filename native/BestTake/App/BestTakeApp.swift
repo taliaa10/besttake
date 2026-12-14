@@ -101,20 +101,37 @@ struct BTRootView: View {
     /// .topbar: logo + BestTake, then Demo editor and Products & settings.
     private var header: some View {
         HStack(spacing: 10) {
-            BTLogo(size: 28)
-            Text("BestTake").font(BT.font(isPhone ? 16 : 18, .bold))
-            Spacer()
-            Button { if let id = library.demoProject() { openProject = id } } label: {
-                if isPhone { Image(systemName: "play.rectangle") } else { Label("Demo editor", systemImage: "play.rectangle") }
+            if !isPhone {
+                BTLogo(size: 28)
+                Text("BestTake").font(BT.font(18, .bold))
             }
-            .buttonStyle(BTButtonStyle())
-            Button { Modals.shared.showProducts() } label: { Label("Products & settings", systemImage: "bag") }
-                .buttonStyle(BTButtonStyle())
+            Spacer()
+            if isPhone {
+                Button { if let id = library.demoProject() { openProject = id } } label: {
+                    Image(systemName: "play.rectangle").font(.system(size: 17, weight: .medium)).frame(width: 40, height: 40)
+                        .background(Circle().fill(BT.surface)).overlay(Circle().stroke(BT.border2)).contentShape(Circle())
+                }
+                .buttonStyle(.plain).accessibilityLabel("Demo editor")
+            } else {
+                Button { if let id = library.demoProject() { openProject = id } } label: { Label("Demo editor", systemImage: "play.rectangle") }
+                    .buttonStyle(BTButtonStyle())
+            }
+            if isPhone {
+                // iPhone: just a gear, like Cut AI
+                Button { Modals.shared.showProducts() } label: {
+                    Image(systemName: "gearshape").font(.system(size: 19, weight: .medium)).frame(width: 40, height: 40)
+                        .background(Circle().fill(BT.surface)).overlay(Circle().stroke(BT.border2)).contentShape(Circle())
+                }
+                .buttonStyle(.plain).accessibilityLabel("Products & settings")
+            } else {
+                Button { Modals.shared.showProducts() } label: { Label("Products & settings", systemImage: "bag") }
+                    .buttonStyle(BTButtonStyle())
+            }
         }
         .padding(.horizontal, isPhone ? 10 : 16)
         .frame(height: isPhone ? 54 : 62)
         .padding(.leading, isPhone ? 0 : 64) // room for the Mac window buttons
-        .overlay(alignment: .bottom) { Rectangle().fill(BT.border).frame(height: 1) }
+        .overlay(alignment: .bottom) { if !isPhone { Rectangle().fill(BT.border).frame(height: 1) } }
     }
 
     /// iPhone: floating bar at the bottom (Talking · Record · Text), like Cut AI's.
