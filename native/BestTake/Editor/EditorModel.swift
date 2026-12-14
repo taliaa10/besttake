@@ -568,19 +568,30 @@ final class EditorModel: ObservableObject {
             show.isRemovedOnCompletion = false
             l.add(show, forKey: "show")
         }
-        func textLayer(_ text: String, fontSize: CGFloat, color: CGColor, box: CGColor?, maxW: CGFloat) -> CATextLayer {
+        func textLayer(_ text: String, fontSize: CGFloat, color: CGColor, box: CGColor?, maxW: CGFloat, outline: Bool = false) -> CATextLayer {
+            // TikTok Sans Medium (500), tracking -1%, centered: the artifact's text drawing
+            let para = NSMutableParagraphStyle()
+            para.alignment = .center
+            para.lineHeightMultiple = 1.16
+            var attrs: [NSAttributedString.Key: Any] = [
+                NSAttributedString.Key(kCTFontAttributeName as String): BTFonts.ctFont(fontSize),
+                NSAttributedString.Key(kCTForegroundColorAttributeName as String): color,
+                NSAttributedString.Key(kCTKernAttributeName as String): -0.01 * fontSize,
+                .paragraphStyle: para,
+            ]
+            if outline {   // black outline, 16% of the size (half sits under the fill)
+                attrs[NSAttributedString.Key(kCTStrokeColorAttributeName as String)] = CGColor(srgbRed: 0, green: 0, blue: 0, alpha: 1)
+                attrs[NSAttributedString.Key(kCTStrokeWidthAttributeName as String)] = -16.0
+            }
             let l = CATextLayer()
-            l.string = text
-            l.font = CTFontCreateWithName("Helvetica-Bold" as CFString, fontSize, nil)
-            l.fontSize = fontSize
+            l.string = NSAttributedString(string: text, attributes: attrs)
             l.alignmentMode = .center
             l.isWrapped = true
-            l.foregroundColor = color
             if let box { l.backgroundColor = box }
-            l.cornerRadius = 4 * unit
+            l.cornerRadius = fontSize * 0.26
             l.contentsScale = 2
-            let lines = max(1, Int(ceil(Double(text.count) * Double(fontSize) * 0.55 / Double(maxW))))
-            l.bounds = CGRect(x: 0, y: 0, width: maxW, height: fontSize * 1.3 * CGFloat(lines) + fontSize * 0.2)
+            let lines = max(1, Int(ceil(Double(text.count) * Double(fontSize) * 0.52 / Double(maxW))))
+            l.bounds = CGRect(x: 0, y: 0, width: maxW, height: fontSize * 1.16 * CGFloat(lines) + fontSize * 0.3)
             return l
         }
         for i in p.images {
@@ -609,8 +620,7 @@ final class EditorModel: ObservableObject {
         }
         let capSize = CGFloat(p.captions.size) * size.width / 1080
         for c in chunks {
-            let l = textLayer(c.text, fontSize: capSize, color: CGColor.fromHex(p.captions.color), box: nil, maxW: size.width * 0.86)
-            l.shadowOpacity = 0.8; l.shadowRadius = 3; l.shadowOffset = .zero
+            let l = textLayer(c.text, fontSize: capSize, color: CGColor.fromHex(p.captions.color), box: nil, maxW: size.width * 0.86, outline: true)
             l.position = CGPoint(x: size.width / 2, y: yFor(p.captions.y))
             showOnly(l, c.start, c.end)
             parent.addSublayer(l)

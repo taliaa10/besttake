@@ -7,6 +7,8 @@ struct BestTakeApp: App {
     @StateObject private var recordStore = AppStore()
     #endif
 
+    init() { BTFonts.register() }
+
     var body: some Scene {
         WindowGroup {
             #if os(iOS)

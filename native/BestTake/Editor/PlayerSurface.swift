@@ -54,12 +54,9 @@ struct PreviewStage: View {
                 RoundedRectangle(cornerRadius: 10).fill(Color.black)
                 PlayerSurface(player: m.player)
                 ForEach(m.p.texts.filter { m.time >= $0.start && m.time <= $0.end }) { t in
-                    Text(t.text)
-                        .font(.system(size: 17 * t.size * w / 390, weight: .bold))
-                        .foregroundStyle(Color(hexString: t.textColor))
-                        .multilineTextAlignment(.center)
-                        .padding(.horizontal, 6 * w / 390).padding(.vertical, 2 * w / 390)
-                        .background(RoundedRectangle(cornerRadius: 4).fill(Color(hexString: t.boxColor)))
+                    TikTokText(text: t.text, size: 17 * t.size * w / 390, color: Color(hexString: t.textColor))
+                        .padding(.horizontal, 6 * t.size * w / 390).padding(.vertical, 2 * t.size * w / 390)
+                        .background(RoundedRectangle(cornerRadius: 4.4 * t.size * w / 390).fill(Color(hexString: t.boxColor)))
                         .overlay(RoundedRectangle(cornerRadius: 4).stroke(m.selectedText == t.id ? BT.accent : .clear, lineWidth: 2))
                         .frame(maxWidth: w * 0.8)
                         .rotationEffect(.degrees(t.rotation))
@@ -81,11 +78,7 @@ struct PreviewStage: View {
                         })
                 }
                 if let cap = m.currentCaption() {
-                    Text(cap)
-                        .font(.system(size: m.p.captions.size * w / 1080, weight: .bold))
-                        .foregroundStyle(Color(hexString: m.p.captions.color))
-                        .shadow(color: .black.opacity(0.8), radius: 2)
-                        .multilineTextAlignment(.center)
+                    TikTokText(text: cap, size: m.p.captions.size * w / 1080, color: Color(hexString: m.p.captions.color), outline: true)
                         .frame(maxWidth: w * 0.86)
                         .position(x: w / 2, y: h * m.p.captions.y)
                         .allowsHitTesting(false)
@@ -118,7 +111,7 @@ struct TikTokViewOverlay: View {
                 HStack(spacing: 18 * u) {
                     Text("Following").opacity(0.7); Text("For You").bold()
                 }
-                .font(.system(size: 15 * u)).padding(.top, 44 * u)
+                .font(BTFonts.video(15 * u)).padding(.top, 44 * u)
                 Spacer()
             }
             HStack {
@@ -138,12 +131,12 @@ struct TikTokViewOverlay: View {
                         Image(systemName: "cart.fill")
                         Text(m.p.review.linkName.isEmpty ? (product.linkName.isEmpty ? product.name : product.linkName) : m.p.review.linkName).lineLimit(1)
                     }
-                    .font(.system(size: 12 * u, weight: .semibold))
+                    .font(BTFonts.video(12 * u, bold: true))
                     .padding(.horizontal, 8 * u).padding(.vertical, 5 * u)
                     .background(RoundedRectangle(cornerRadius: 4 * u).fill(Color.black.opacity(0.45)))
                 }
-                Text("@ms.lia_love").font(.system(size: 15 * u, weight: .bold))
-                Text(m.p.review.caption.isEmpty ? "Your caption shows here" : m.p.review.caption).font(.system(size: 13 * u)).lineLimit(2)
+                Text("@ms.lia_love").font(BTFonts.video(15 * u, bold: true))
+                Text(m.p.review.caption.isEmpty ? "Your caption shows here" : m.p.review.caption).font(BTFonts.video(13 * u)).lineLimit(2)
             }
             .padding(.leading, 12 * u).padding(.trailing, 80 * u).padding(.bottom, 60 * u)
             .frame(maxWidth: .infinity, alignment: .leading)
