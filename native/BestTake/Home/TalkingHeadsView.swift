@@ -30,17 +30,52 @@ struct TalkingHeadsView: View {
                 BTSeg(options: [("all", "All"), ("talking", "Talking"), ("text", "Text")], selection: $kindFilter)
                     .frame(maxWidth: isPhone ? 210 : 260)
             }
-            VStack(alignment: .leading, spacing: 4) {
-                Text("Drop your raw clips").font(BT.font(isPhone ? 18 : 20, .bold))
-                Text("Drop one clip or a whole batch. Each one gets an AI rough cut (best take, no dead air, no ums), then you fine-tune it. Everything runs on your device: your videos never leave your iCloud.")
-                    .font(BT.font(14)).foregroundStyle(BT.muted)
+            if isPhone {
+                phoneAdd
+            } else {
+                VStack(alignment: .leading, spacing: 4) {
+                    Text("Drop your raw clips").font(BT.font(20, .bold))
+                    Text("Drop one clip or a whole batch. Each one gets an AI rough cut (best take, no dead air, no ums), then you fine-tune it. Everything runs on your device: your videos never leave your iCloud.")
+                        .font(BT.font(14)).foregroundStyle(BT.muted)
+                }
+                drop
             }
-            drop
             sections
         }
         .fileImporter(isPresented: $picking, allowedContentTypes: [.movie, .video, .mpeg4Movie, .quickTimeMovie], allowsMultipleSelection: true) { r in
             if case .success(let urls) = r { library.importVideos(urls) }
         }
+    }
+
+    // MARK: iPhone: two big tap targets instead of a drag-and-drop box
+
+    @ViewBuilder private var phoneAdd: some View {
+        #if os(iOS)
+        VStack(alignment: .leading, spacing: 8) {
+            HStack(spacing: 10) {
+                PhotosPicker(selection: $photoItems, matching: .videos) {
+                    Label("Add from Photos", systemImage: "photo.on.rectangle")
+                        .font(BT.font(15, .bold)).foregroundStyle(BT.onAccent)
+                        .frame(maxWidth: .infinity).frame(height: 48)
+                        .background(RoundedRectangle(cornerRadius: 12).fill(BT.accent))
+                        .contentShape(Rectangle())
+                }
+                .buttonStyle(.plain)
+                .onChange(of: photoItems) { loadPhotos() }
+                Button { picking = true } label: {
+                    Label("Files", systemImage: "folder")
+                        .font(BT.font(15, .semibold)).foregroundStyle(BT.text)
+                        .padding(.horizontal, 18).frame(height: 48)
+                        .background(RoundedRectangle(cornerRadius: 12).fill(BT.surface))
+                        .overlay(RoundedRectangle(cornerRadius: 12).stroke(BT.border2))
+                        .contentShape(Rectangle())
+                }
+                .buttonStyle(.plain)
+            }
+            Text("Pick one take or several. Each gets an AI rough cut: best take, no dead air, no ums.")
+                .font(BT.font(12.5)).foregroundStyle(BT.muted).fixedSize(horizontal: false, vertical: true)
+        }
+        #endif
     }
 
     // MARK: Drop zone
