@@ -19,6 +19,9 @@ enum BTFonts {
     /// The text-on-video font at a given size.
     static func video(_ size: CGFloat, bold: Bool = false) -> Font { .custom(bold ? self.bold : medium, fixedSize: size) }
 
+    /// CSS font-weight → the nearest bundled weight (500 or 700).
+    static func video(_ size: CGFloat, weight: Int) -> Font { .custom(weight >= 600 ? bold : medium, fixedSize: size) }
+
     static func ctFont(_ size: CGFloat) -> CTFont { CTFontCreateWithName(medium as CFString, size, nil) }
 }
 

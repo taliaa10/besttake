@@ -18,9 +18,13 @@ final class EditorModel: ObservableObject {
     @Published var selectedText: UUID?
     @Published var selectedImage: UUID?
     @Published var selectedSound: UUID?
+    @Published var selectedSticker: UUID?
     @Published var exporting = false
     @Published var exportProgress: Double = 0
     @Published var exportedURL: URL?
+    @Published var exportError: String?
+    @Published var exportLabel = "Getting ready…"
+    private var session: AVAssetExportSession?
     @Published var recutting = false
     @Published var recutProgress: Double = 0
 
@@ -32,6 +36,7 @@ final class EditorModel: ObservableObject {
     private var rebuildWork: DispatchWorkItem?
     private var infoCache: [String: (size: CGSize, transform: CGAffineTransform)] = [:]
     private var previewPlayer: AVAudioPlayer?
+    private var sourceFPS: Int32 = 30
 
     init(project: BTProject, library: Library = .shared) {
         self.p = project
@@ -44,6 +49,12 @@ final class EditorModel: ObservableObject {
             self.playing = self.player.rate != 0
         }
         rebuild()
+        let url = library.videoURL(p)
+        Task { [weak self] in
+            if let t = try? await AVURLAsset(url: url).loadTracks(withMediaType: .video).first, let r = try? await t.load(.nominalFrameRate), r > 1 {
+                await MainActor.run { self?.sourceFPS = Int32(min(60, max(24, r.rounded()))) }
+            }
+        }
     }
 
     deinit { if let observer { player.removeTimeObserver(observer) } }
@@ -126,7 +137,7 @@ final class EditorModel: ObservableObject {
 
     func toggleCut() {
         guard let s = target, let i = p.segments.firstIndex(where: { $0.id == s.id }) else { return }
-        change { $0.segments[i].keep.toggle() }
+        change { $0.segments[i].keep.toggle(); if !$0.segments[i].keep { $0.segments[i].reason = "manual" } else if $0.segments[i].reason == nil { $0.segments[i].reason = "manual" } }
         Toast.shared.show(p.segments[i].keep ? "Clip restored" : "Clip cut")
         selectedSeg = nil
     }
@@ -193,9 +204,9 @@ final class EditorModel: ObservableObject {
     // MARK: Text
 
     func addText() {
-        let t = BTTextOverlay(text: "Text", start: time, end: min(max(total, time + 0.5), time + 3))
+        let t = BTTextOverlay(text: "Tap the orange cart", start: time, end: min(max(total, time + 0.5), time + 3), y: 0.3, size: 64, textColor: "#111114", boxColor: "#FFFFFF", style: "box")
         change { $0.texts.append(t) }
-        selectedText = t.id; selectedSeg = nil; selectedImage = nil; selectedSound = nil
+        selectNone(); selectedText = t.id
     }
 
     func updateText(_ id: UUID, _ f: (inout BTTextOverlay) -> Void) {
@@ -211,7 +222,7 @@ final class EditorModel: ObservableObject {
         guard let file = library.importImage(url, into: p) else { Toast.shared.show("Couldn't add that picture"); return }
         let img = BTImageOverlay(file: file, start: time, end: min(max(total, time + 0.5), time + 3))
         change { $0.images.append(img) }
-        selectedImage = img.id; selectedText = nil; selectedSeg = nil; selectedSound = nil
+        selectNone(); selectedImage = img.id
     }
 
     func updateImage(_ id: UUID, _ f: (inout BTImageOverlay) -> Void) {
@@ -222,12 +233,71 @@ final class EditorModel: ObservableObject {
     func deleteImage(_ id: UUID) { change { $0.images.removeAll { $0.id == id } }; selectedImage = nil }
     func imageURL(_ i: BTImageOverlay) -> URL { library.folder(p).appendingPathComponent(i.file) }
 
+    // MARK: Keyboard moves (artifact: SHORTCUTS)
+
+    func stepFrame(_ dir: Double, big: Bool = false) { seek(min(total, max(0, time + dir * (big ? 1 : 1.0 / 30)))) }
+
+    /// Previous / next edit point: cuts, text, stickers, sounds, effects.
+    func jumpEdit(_ dir: Int) {
+        var pts = Set<Double>([0, total])
+        let st = starts()
+        for s in shown { if let a = st[s.id] { pts.insert(a); pts.insert(a + length(s)) } }
+        for t in p.texts { pts.insert(t.start); pts.insert(t.end) }
+        for t in p.stickers { pts.insert(t.start); pts.insert(t.end) }
+        for t in p.images { pts.insert(t.start); pts.insert(t.end) }
+        for snd in p.sounds { pts.insert(snd.at) }
+        for e in p.effects { if let a = st[e.segmentID] { pts.insert(a) } }
+        let sorted = pts.sorted()
+        if dir > 0, let n = sorted.first(where: { $0 > time + 0.01 }) { seek(n) }
+        if dir < 0, let n = sorted.last(where: { $0 < time - 0.01 }) { seek(n) }
+    }
+
+    /// Q / W: split at the playhead and cut everything to the left / right.
+    func splitAndCut(left: Bool) {
+        let t = time
+        if let s = target, let a = starts()[s.id], t - a > 0.1, a + length(s) - t > 0.1 { split() }
+        let st = starts()
+        change { p in
+            for i in p.segments.indices where p.segments[i].keep {
+                guard let a = st[p.segments[i].id] else { continue }
+                let b = a + p.segments[i].playDuration
+                if (left && b <= t + 0.001) || (!left && a >= t - 0.001) { p.segments[i].keep = false; p.segments[i].reason = "manual" }
+            }
+        }
+        if left { seek(0) }
+    }
+
+    /// [ / ]: one speed step slower / faster.
+    func speedStep(_ dir: Int) {
+        let list = ClipInspector.speeds, cur = target?.speed ?? 1
+        let i = list.firstIndex { abs($0 - cur) < 0.001 } ?? list.firstIndex { $0 > cur } ?? 2
+        setSpeed(list[max(0, min(list.count - 1, i + dir))])
+    }
+
+    // MARK: Stickers
+
+    func addSticker(_ kind: String) {
+        let sp = BTSticker.spec(kind)
+        let st = BTSticker(kind: kind, color: sp.color, x: 0.5, y: 0.5, w: sp.w, start: time, end: min(max(total, time + 0.5), time + 3))
+        change { $0.stickers.append(st) }
+        selectNone(); selectedSticker = st.id
+    }
+
+    func updateSticker(_ id: UUID, _ f: (inout BTSticker) -> Void) {
+        guard let i = p.stickers.firstIndex(where: { $0.id == id }) else { return }
+        change { f(&$0.stickers[i]) }
+    }
+
+    func deleteSticker(_ id: UUID) { change { $0.stickers.removeAll { $0.id == id } }; selectedSticker = nil }
+
+    func selectNone() { selectedSeg = nil; selectedText = nil; selectedImage = nil; selectedSound = nil; selectedSticker = nil }
+
     // MARK: Sounds
 
     func addSound(_ s: BTSoundItem) {
         let placed = BTPlacedSound(soundID: s.id, name: s.name, at: time, duration: s.duration)
         change { $0.sounds.append(placed) }
-        selectedSound = placed.id; selectedText = nil; selectedImage = nil; selectedSeg = nil
+        selectNone(); selectedSound = placed.id
     }
 
     func updateSound(_ id: UUID, _ f: (inout BTPlacedSound) -> Void) {
@@ -329,6 +399,13 @@ final class EditorModel: ObservableObject {
     func seek(_ t: Double) {
         time = max(0, min(total, t))
         player.seek(to: CMTime(seconds: time, preferredTimescale: 600), toleranceBefore: .zero, toleranceAfter: .zero)
+    }
+
+    /// Hover preview: show a moment without moving the playhead (nil = back to the playhead).
+    func peek(_ t: Double?) {
+        guard !playing else { return }
+        let v = max(0, min(total, t ?? time))
+        player.seek(to: CMTime(seconds: v, preferredTimescale: 600), toleranceBefore: .zero, toleranceAfter: .zero)
     }
 
     func setSkipCuts(_ on: Bool) { skipCuts = on; rebuild() }
@@ -473,7 +550,7 @@ final class EditorModel: ObservableObject {
 
         let video = AVMutableVideoComposition()
         video.renderSize = render
-        video.frameDuration = CMTime(value: 1, timescale: Int32(forExport ? library.settings.exportFPS : 30))
+        video.frameDuration = CMTime(value: 1, timescale: forExport ? (library.settings.exportFPS == 0 ? sourceFPS : Int32(library.settings.exportFPS)) : 30)
         video.instructions = instructions
         let mix = AVMutableAudioMix()
         mix.inputParameters = params
@@ -486,6 +563,7 @@ final class EditorModel: ObservableObject {
     func approve() -> Bool {
         guard library.product(for: p) != nil else { Toast.shared.show("Pick a product in Post details first"); return false }
         editDetails { $0.approved = true; $0.approvedAt = Date() }
+        Learning.learn(from: p, into: &library.settings.learn)
         objectWillChange.send()
         return true
     }
@@ -499,50 +577,84 @@ final class EditorModel: ObservableObject {
         exporting = true
         exportProgress = 0
         exportedURL = nil
+        exportError = nil
+        exportLabel = "Getting ready…"
         player.pause()
         Task {
             do {
-                let built = try await makeComposition(forExport: true)
-                addOverlayLayers(to: built.1)
-                let brand = library.product(for: p)?.brand ?? "No product"
-                let content = ExportFolder.resolve()
-                let scoped = content?.startAccessingSecurityScopedResource() ?? false
-                defer { if scoped { content?.stopAccessingSecurityScopedResource() } }
-                let dir = (content ?? library.exportsDir).appendingPathComponent(brand, isDirectory: true).appendingPathComponent("Approved", isDirectory: true)
-                try FileManager.default.createDirectory(at: dir, withIntermediateDirectories: true)
-                let out = dir.appendingPathComponent("\(p.name.replacingOccurrences(of: "/", with: "-")).mp4")
-                try? FileManager.default.removeItem(at: out)
-                guard let ex = AVAssetExportSession(asset: built.0, presetName: AVAssetExportPresetHighestQuality) else { throw CocoaError(.featureUnsupported) }
-                ex.outputURL = out
-                ex.outputFileType = .mp4
-                ex.videoComposition = built.1
-                ex.audioMix = built.2
-                ex.audioTimePitchAlgorithm = .spectral
-                let timer = Timer.scheduledTimer(withTimeInterval: 0.2, repeats: true) { [weak self] _ in
-                    DispatchQueue.main.async { self?.exportProgress = Double(ex.progress) }
-                }
-                await ex.export()
-                timer.invalidate()
-                guard ex.status == .completed else { throw ex.error ?? CocoaError(.fileWriteUnknown) }
+                let out = try await render { f in DispatchQueue.main.async { self.exportProgress = f; self.exportLabel = f < 0.95 ? "Rendering your 9:16 video… \(Int(f * 100))%" : "Saving to your folder…" } }
                 await MainActor.run {
                     self.exportedURL = out
                     self.exportProgress = 1
                     self.exporting = false
-                    self.editDetails { $0.exported = self.p.review.approved }
                 }
             } catch {
                 await MainActor.run {
+                    let cancelled = (error as? CocoaError)?.code == .userCancelled || self.session?.status == .cancelled
                     self.exporting = false
-                    Toast.shared.show("Export failed: \(error.localizedDescription)")
+                    if !cancelled { self.exportError = error.localizedDescription }
                 }
             }
         }
     }
 
+    func cancelExport() { session?.cancelExport(); exporting = false }
+
+    /// Renders the 9:16 MP4 into <Content folder>/<Brand>/Approved, with the note the TikTok
+    /// draft uploader reads next to it (artifact: exportAllApproved's note).
+    func render(progress: @escaping (Double) -> Void) async throws -> URL {
+        let built = try await makeComposition(forExport: true)
+        addOverlayLayers(to: built.1)
+        let pr = library.product(for: p)
+        let brand = pr?.brand ?? "No product"
+        let content = ExportFolder.resolve()
+        let scoped = content?.startAccessingSecurityScopedResource() ?? false
+        defer { if scoped { content?.stopAccessingSecurityScopedResource() } }
+        let dir = (content ?? library.exportsDir).appendingPathComponent(brand, isDirectory: true).appendingPathComponent("Approved", isDirectory: true)
+        try FileManager.default.createDirectory(at: dir, withIntermediateDirectories: true)
+        let safe = p.name.components(separatedBy: CharacterSet(charactersIn: "/\\:*?\"<>|")).joined(separator: "-").trimmingCharacters(in: .whitespaces)
+        let base = "\(safe.isEmpty ? "video" : safe) - \(String(p.id.uuidString.suffix(5)).lowercased())"
+        let out = dir.appendingPathComponent(base + ".mp4")
+        try? FileManager.default.removeItem(at: out)
+        guard let ex = AVAssetExportSession(asset: built.0, presetName: AVAssetExportPresetHighestQuality) else { throw CocoaError(.featureUnsupported) }
+        ex.outputURL = out
+        ex.outputFileType = .mp4
+        ex.videoComposition = built.1
+        ex.audioMix = built.2
+        ex.audioTimePitchAlgorithm = .spectral
+        await MainActor.run { self.session = ex }
+        let timer = Timer.scheduledTimer(withTimeInterval: 0.2, repeats: true) { _ in progress(Double(ex.progress) * 0.95) }
+        await ex.export()
+        timer.invalidate()
+        guard ex.status == .completed else { throw ex.error ?? CocoaError(.fileWriteUnknown) }
+        // the note for the uploader
+        let exportID = UUID().uuidString
+        let iso = ISO8601DateFormatter()
+        var note: [String: Any] = [
+            "v": 1, "exportId": exportID, "video": base + ".mp4", "project": p.id.uuidString, "name": p.name, "brand": brand,
+            "caption": TikTokViewOverlay.fullCaption(p, pr).replacingOccurrences(of: "Your caption shows here", with: ""),
+            "captionSource": p.review.caption.isEmpty ? "tags-only" : "you",
+            "approvedAt": iso.string(from: p.review.approvedAt ?? Date()), "exportedAt": iso.string(from: Date()),
+        ]
+        if let pr { note["product"] = ["id": pr.id, "name": pr.name, "shop": pr.shop, "linkName": String((p.review.linkName.isEmpty ? (pr.linkName.isEmpty ? pr.name : pr.linkName) : p.review.linkName).prefix(30))] }
+        note["sound"] = p.review.soundNote.isEmpty ? NSNull() : ["name": p.review.soundNote]
+        if let data = try? JSONSerialization.data(withJSONObject: note, options: [.prettyPrinted, .sortedKeys]) {
+            try? data.write(to: dir.appendingPathComponent(base + ".json"))
+        }
+        await MainActor.run {
+            self.editDetails {
+                $0.exported = $0.approved; $0.exportID = exportID; $0.exportDir = dir.path; $0.exportBase = base
+                $0.exportedAt = Date(); $0.upload = "waiting"; $0.archived = false
+            }
+        }
+        progress(1)
+        return out
+    }
+
     /// Burns text, pictures and captions into the exported video.
     private func addOverlayLayers(to video: AVMutableVideoComposition) {
         let chunks = p.captions.enabled ? captionChunks() : []
-        guard !p.texts.isEmpty || !p.images.isEmpty || !chunks.isEmpty else { return }
+        guard !p.texts.isEmpty || !p.images.isEmpty || !p.stickers.isEmpty || !chunks.isEmpty else { return }
         let size = video.renderSize
         let parent = CALayer(), videoLayer = CALayer()
         parent.frame = CGRect(origin: .zero, size: size)
@@ -610,21 +722,59 @@ final class EditorModel: ObservableObject {
             showOnly(l, i.start, i.end)
             parent.addSublayer(l)
         }
-        for t in p.texts {
-            let box: CGColor? = t.boxColor.count > 7 ? nil : CGColor.fromHex(t.boxColor)
-            let l = textLayer(t.text, fontSize: CGFloat(17 * t.size) * unit, color: CGColor.fromHex(t.textColor), box: box, maxW: size.width * 0.8)
-            l.position = CGPoint(x: size.width * CGFloat(t.x), y: yFor(t.y))
-            l.setAffineTransform(CGAffineTransform(rotationAngle: CGFloat(t.rotation * .pi / 180)))
-            showOnly(l, t.start, t.end)
+        // texts and captions: drawn by the same renderer as the preview, one full-frame image each
+        let W = Int(size.width), H = Int(size.height)
+        func flat(_ it: TextDraw.Item, _ a: Double, _ b: Double) {
+            guard let img = TextDraw.image(it, W: W, H: H) else { return }
+            let l = CALayer()
+            l.contents = img
+            l.frame = CGRect(origin: .zero, size: size)
+            #if os(macOS)
+            l.isGeometryFlipped = false
+            #endif
+            showOnly(l, a, b)
             parent.addSublayer(l)
         }
-        let capSize = CGFloat(p.captions.size) * size.width / 1080
-        for c in chunks {
-            let l = textLayer(c.text, fontSize: capSize, color: CGColor.fromHex(p.captions.color), box: nil, maxW: size.width * 0.86, outline: true)
-            l.position = CGPoint(x: size.width / 2, y: yFor(p.captions.y))
-            showOnly(l, c.start, c.end)
+        for t in p.texts { flat(TextDraw.item(t), t.start, t.end) }
+        // stickers: one small layer each, its frames swapped in time with the video (frames that look alike are shared)
+        let fps = 30.0
+        for st in p.stickers {
+            let box = StickerDraw.box(st, W: size.width, H: size.height).insetBy(dx: -size.width * 0.12, dy: -size.width * 0.12)
+            let bw = Int(box.width.rounded(.up)), bh = Int(box.height.rounded(.up))
+            var cache: [String: CGImage] = [:]
+            var frames: [CGImage] = []
+            let n = max(1, Int(((st.end - st.start) * fps).rounded()))
+            for k in 0..<n {
+                let ph = StickerDraw.phase(st, st.start + Double(k) / fps, fps: fps)
+                if let img = cache[ph.key] { frames.append(img); continue }
+                guard let c = CGContext(data: nil, width: bw, height: bh, bitsPerComponent: 8, bytesPerRow: 0, space: CGColorSpace(name: CGColorSpace.sRGB)!, bitmapInfo: CGImageAlphaInfo.premultipliedLast.rawValue) else { continue }
+                c.translateBy(x: 0, y: CGFloat(bh)); c.scaleBy(x: 1, y: -1)
+                c.translateBy(x: -box.minX, y: -box.minY)
+                StickerDraw.draw(c, st, W: size.width, H: size.height, a: ph.a)
+                if let img = c.makeImage() { cache[ph.key] = img; frames.append(img) }
+            }
+            guard let first = frames.first else { continue }
+            let l = CALayer()
+            l.contents = first
+            #if os(macOS)
+            l.frame = box
+            #else
+            l.frame = CGRect(x: box.minX, y: size.height - box.maxY, width: box.width, height: box.height)
+            #endif
+            if frames.count > 1 {
+                let anim = CAKeyframeAnimation(keyPath: "contents")
+                anim.values = frames
+                anim.calculationMode = .discrete
+                anim.beginTime = max(AVCoreAnimationBeginTimeAtZero, st.start)
+                anim.duration = Double(frames.count) / fps
+                anim.isRemovedOnCompletion = false
+                anim.fillMode = .forwards
+                l.add(anim, forKey: "frames")
+            }
+            showOnly(l, st.start, st.end)
             parent.addSublayer(l)
         }
+        for c in chunks { flat(TextDraw.caption(c.text, p.captions), c.start, c.end) }
         video.animationTool = AVVideoCompositionCoreAnimationTool(postProcessingAsVideoLayer: videoLayer, in: parent)
     }
 }

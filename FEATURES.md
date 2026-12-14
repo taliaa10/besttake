@@ -18,19 +18,19 @@
 | On-device speech recognition (sherpa-onnx) | asr/ | ✅ (Apple Speech) | ✅ (Apple Speech) |
 | Batch queue: drop raw clips, approve & exit | app.js | ✅ | ✅ |
 | CapCut-style timeline (video, waveform, overlays, sounds, captions lanes) | app.js, deskui.js | ✅ | ✅ |
-| Hover-to-preview + draggable clips | app.js | ✅ trim/move · ⬜ hover preview | ✅ trim/move · ⬜ hover preview |
+| Hover-to-preview + draggable clips | app.js | ✅ | ✅ trim/move (hover is Mac-only) |
 | Speed per clip / apply to all | app.js | ✅ | ✅ |
 | Captions (words per caption, size, position, TikTok fonts) | app.js | ✅ | ✅ |
 | Text + image overlays | app.js | ✅ | ✅ |
 | Fill 9:16 / fit with bars, rotation | app.js | ✅ | ✅ |
 | Sounds library + Sounds lane (volume, ducking, fades, starter pack, favorites, shuffle) | sounds.js | ✅ | ✅ |
-| Text posts: clip library in sections (Before / Reveal / B-roll), build a post, "Make today's posts" | textposts.js | ✅ · ⬜ shot types, text styles, Trakr | ✅ · ⬜ shot types, text styles, Trakr |
+| Text posts: clip library in sections, shot types, build a post (multi-clip slots, Pick copy, Next sound, text styles), Make today's posts (lineup, button names, ★ first) | textposts.js | ✅ | ✅ |
 | Post details: caption, usual hashtags, product picker, link name (max 30) | app.js | ✅ | ✅ |
-| Products & settings (product name/ID, shop, brand folder, import/download sheet) | app.js | ✅ · ⬜ sheets | ✅ · ⬜ sheets |
+| Products & settings (search, sheets CSV, video quality, brand hashtags, learning, content folder) | app.js | ✅ | ✅ |
 | Showcase sync (currently via BMC Coach; native → TikTok Shop API later) | showcase.js | ⬜ needs TikTok Shop API (LLC) | ⬜ needs TikTok Shop API (LLC) |
-| Trakr copy vault (saved captions, buttons, CTAs) | trakr.js | ✅ (paste) | ✅ (paste) |
+| Trakr: Refresh from Trakr, pickers (button/caption/post text), Copy vault (Add/Copy, CTAs, blocks) | trakr.js | ✅ | ✅ |
 | TikTok view overlay (preview-only For You layout) | ttview.js | ✅ | ✅ |
-| Quality inspector | app.js | ⬜ | ⬜ |
+| Quality inspector | app.js | ✅ | ✅ |
 | Export MP4 (resolution, frame rate, quality, encoder speed) | app.js | ✅ (AVFoundation) | ✅ (AVFoundation) |
 | Native FFmpeg renderer (HDR LUTs hlg/pq) | native.js, luts/ | ✅ (AVFoundation) | — |
 | FirstTake inbox: auto-import from iCloud "BestTake Inbox" | inbox.js | ⬜ | — (camera built in) |
@@ -39,3 +39,12 @@
 | Desktop layout (icon rail + panels) | deskui.js | ✅ | — |
 | **New in native:** built-in camera (from FirstTake iOS) | — | — | ✅ |
 | **New in native:** iCloud Drive + CloudKit project sync | — | ✅ iCloud Drive | ✅ iCloud Drive |
+| Text styles (plain · outline · box · soft · shadow), drawn with one renderer for preview and export | app.js | ✅ | ✅ |
+| Animated stickers (arrow, circle, underline, check, sparkles) | app.js | ✅ (export: verify on next test) | ✅ |
+| Learning from your edits (talking heads + text posts) | app.js | ✅ (no AI-hint part) | ✅ |
+| Keyboard shortcuts (full artifact list) | app.js | ✅ | — |
+| Export note (.json) next to each video for the uploader; Export all approved | app.js | ✅ | ✅ |
+| Artifact-style dialogs + progress box with minimize-to-bar | style.css | ✅ | ✅ |
+
+## Feature log
+- 2026-12-13 Native: timeline lanes match the artifact (video at the bottom), artifact controls (checkbox, select, slider, pills), TikTok view rebuilt from ttview.js, all panels restyled, Trakr, stickers, text styles, learning, Make today's posts, shot types, products sheets, quality inspector, artifact-style dialogs. iPhone recordings bar removed on Mac too.

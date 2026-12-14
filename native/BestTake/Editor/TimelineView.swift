@@ -3,84 +3,115 @@ import SwiftUI
 import AppKit
 #endif
 
-/// The timeline: ruler, Text lane, Video lane, playhead (artifact: .tl-wrap).
+/// The timeline (artifact: renderTimeline): ruler on top, lanes stacked at the bottom in the order
+/// Text · Overlays · Captions · Sounds · Video. A lane only shows once something is on it.
 struct TimelineView: View {
     @ObservedObject var m: EditorModel
     var zoom: Double = 1
     var compact = false
+    var hoverPreview = false
 
-    private var rulerH: CGFloat { compact ? 22 : 30 }
-    private var laneH: CGFloat { compact ? 52 : 64 }
-    private var labelW: CGFloat { compact ? 56 : 70 }
+    private let rulerH: CGFloat = 24
+    private let ovH: CGFloat = 28, capH: CGFloat = 24, sndH: CGFloat = 26
+    private var vidH: CGFloat { compact ? 52 : 64 }
+    private var labelW: CGFloat { compact ? 64 : 84 }
+    private let gap: CGFloat = 4
+
+    /// Packs overlapping items into rows (artifact: ovLanes).
+    static func rows<T>(_ items: [T], start: (T) -> Double, end: (T) -> Double) -> [[T]] {
+        var ends: [Double] = [], out: [[T]] = []
+        for o in items.sorted(by: { start($0) < start($1) }) {
+            if let i = ends.firstIndex(where: { $0 <= start(o) + 0.001 }) { ends[i] = end(o); out[i].append(o) }
+            else { ends.append(end(o)); out.append([o]) }
+        }
+        return out.isEmpty ? [[]] : out
+    }
 
     var body: some View {
         GeometryReader { geo in
-            content(width: geo.size.width)
+            content(width: geo.size.width, height: geo.size.height)
         }
     }
 
-    private func content(width: CGFloat) -> some View {
+    private func content(width: CGFloat, height: CGFloat) -> some View {
         let total = CGFloat(max(m.total, 0.1))
-        let avail: CGFloat = width - labelW - 16
+        let avail: CGFloat = width - labelW - 40
         let pps: CGFloat = max(20, avail / total * CGFloat(zoom))
         let contentW: CGFloat = max(avail, total * pps)
+        let textRows = m.p.texts.isEmpty ? [] : Self.rows(m.p.texts, start: { $0.start }, end: { $0.end })
+        let pics: [PicItem] = m.p.images.map { PicItem(id: $0.id, start: $0.start, end: $0.end, sticker: nil) } + m.p.stickers.map { PicItem(id: $0.id, start: $0.start, end: $0.end, sticker: $0.spec.name) }
+        let picRows = pics.isEmpty ? [] : Self.rows(pics, start: { $0.start }, end: { $0.end })
         return HStack(alignment: .top, spacing: 0) {
-            labels
+            labels(textRows: textRows.count, picRows: picRows.count)
             ScrollView(.horizontal, showsIndicators: true) {
-                lanes(total: total, pps: pps, contentW: contentW)
+                lanes(total: total, pps: pps, contentW: contentW, textRows: textRows, picRows: picRows)
             }
         }
+        .frame(height: height, alignment: .top)
     }
 
-    private var labels: some View {
-        VStack(alignment: .leading, spacing: 4) {
+    private func label(_ t: String, _ h: CGFloat) -> some View {
+        Text(t).font(BT.font(11)).foregroundStyle(BT.muted).frame(height: h, alignment: .center).frame(maxWidth: .infinity, alignment: .leading)
+    }
+
+    private func labels(textRows: Int, picRows: Int) -> some View {
+        VStack(alignment: .leading, spacing: gap) {
             Color.clear.frame(height: rulerH)
-            if !m.p.texts.isEmpty {
-                Text("Text").font(BT.font(11)).foregroundStyle(BT.muted).frame(height: 28)
-            }
-            if !m.p.images.isEmpty {
-                Text("Overlays").font(BT.font(11)).foregroundStyle(BT.muted).frame(height: 28)
-            }
-            HStack(spacing: 4) {
+            Spacer(minLength: 0)
+            ForEach(0..<textRows, id: \.self) { i in label(i == 0 ? "Text" : "", ovH) }
+            ForEach(0..<picRows, id: \.self) { i in label(i == 0 ? "Overlays" : "", ovH) }
+            if m.p.captions.enabled { label("Captions", capH) }
+            if !m.p.sounds.isEmpty { label("Sounds", sndH) }
+            HStack(spacing: 6) {
                 Text("Video")
                 Button { m.edit { $0.review.muteAll.toggle() } } label: {
-                    Image(systemName: m.p.review.muteAll ? "speaker.slash" : "speaker.wave.1").font(.system(size: 10))
-                        .frame(width: 20, height: 20)
-                        .background(RoundedRectangle(cornerRadius: 5).fill(BT.surface))
+                    MuteIcon(muted: m.p.review.muteAll).frame(width: 12, height: 12)
+                        .foregroundStyle(m.p.review.muteAll ? BT.onAccent : Color(hex: 0xC9C9D3))
+                        .frame(width: 22, height: 22)
+                        .background(RoundedRectangle(cornerRadius: 6).fill(m.p.review.muteAll ? BT.accent : Color(hex: 0x1B1B21)))
+                        .overlay(RoundedRectangle(cornerRadius: 6).stroke(m.p.review.muteAll ? BT.accent : Color(hex: 0x2E2E38)))
                 }
-                .buttonStyle(.plain).accessibilityLabel("Mute all clip sound")
+                .buttonStyle(.plain)
+                .help(m.p.review.muteAll ? "Video sound is off. Click to turn it back on" : "Mute the whole video (all clips)")
+                .accessibilityLabel(m.p.review.muteAll ? "Unmute video" : "Mute video")
             }
-            .font(BT.font(11)).foregroundStyle(BT.muted).frame(height: laneH)
-            if !m.p.sounds.isEmpty {
-                Text("Sounds").font(BT.font(11)).foregroundStyle(BT.muted).frame(height: 26)
-            }
-            if m.p.captions.enabled {
-                Text("Captions").font(BT.font(11)).foregroundStyle(BT.muted).frame(height: 24)
-            }
+            .font(BT.font(11)).foregroundStyle(BT.muted).frame(height: vidH)
         }
-        .padding(.leading, compact ? 10 : 16)
+        .padding(.leading, compact ? 10 : 16).padding(.bottom, 10)
         .frame(width: labelW, alignment: .leading)
     }
 
-    private func lanes(total: CGFloat, pps: CGFloat, contentW: CGFloat) -> some View {
+    private func lanes(total: CGFloat, pps: CGFloat, contentW: CGFloat, textRows: [[BTTextOverlay]], picRows: [[PicItem]]) -> some View {
         let playX: CGFloat = CGFloat(m.time) * pps
         return ZStack(alignment: .topLeading) {
-            VStack(alignment: .leading, spacing: 4) {
+            VStack(alignment: .leading, spacing: gap) {
                 TimelineRuler(total: total, pps: pps, width: contentW, height: rulerH)
-                if !m.p.texts.isEmpty { textLane(pps: pps) }
-                if !m.p.images.isEmpty { imageLane(pps: pps) }
-                videoLane(pps: pps)
-                if !m.p.sounds.isEmpty { soundLane(pps: pps) }
+                Spacer(minLength: 0)
+                ForEach(Array(textRows.enumerated()), id: \.offset) { _, row in textLane(row, pps: pps) }
+                ForEach(Array(picRows.enumerated()), id: \.offset) { _, row in imageLane(row, pps: pps) }
                 if m.p.captions.enabled { captionLane(pps: pps) }
+                if !m.p.sounds.isEmpty { soundLane(pps: pps) }
+                videoLane(pps: pps)
             }
+            .padding(.bottom, 10)
             Rectangle().fill(Color.white).frame(width: 2)
                 .frame(maxHeight: .infinity)
                 .offset(x: playX)
                 .allowsHitTesting(false)
+            Triangle().fill(Color.white).frame(width: 10, height: 7).offset(x: playX - 4)
+                .allowsHitTesting(false)
         }
-        .frame(width: contentW + 8, alignment: .leading)
+        .frame(width: contentW + 40, alignment: .leading)
+        .frame(maxHeight: .infinity)
         .contentShape(Rectangle())
         .simultaneousGesture(scrub(pps: pps))
+        .onContinuousHover { phase in
+            guard hoverPreview else { return }
+            switch phase {
+            case .active(let pt): m.peek(Double(max(0, pt.x) / pps))
+            case .ended: m.peek(nil)
+            }
+        }
     }
 
     private func scrub(pps: CGFloat) -> some Gesture {
@@ -89,51 +120,69 @@ struct TimelineView: View {
         }
     }
 
-    private func textLane(pps: CGFloat) -> some View {
+    private func textLane(_ row: [BTTextOverlay], pps: CGFloat) -> some View {
         ZStack(alignment: .leading) {
-            ForEach(m.p.texts) { t in
-                TextBlock(t: t, pps: pps, selected: m.selectedText == t.id) {
-                    m.selectedText = t.id; m.selectedSeg = nil
+            ForEach(row) { t in
+                OverlayBlock(label: t.text.components(separatedBy: "\n").first ?? "", start: t.start, end: t.end, pps: pps, height: ovH,
+                             fill: Color(hex: 0x5C2F40), selected: m.selectedText == t.id,
+                             retime: { a, b in m.updateText(t.id) { $0.start = max(0, $0.start + a); $0.end = max($0.start + 0.1, $0.end + b) } }) {
+                    m.selectNone(); m.selectedText = t.id
                 }
             }
         }
-        .frame(height: 28, alignment: .leading)
+        .frame(height: ovH, alignment: .leading)
     }
 
-    private func imageLane(pps: CGFloat) -> some View {
+    struct PicItem: Identifiable { let id: UUID; let start: Double; let end: Double; let sticker: String? }
+
+    private func imageLane(_ row: [PicItem], pps: CGFloat) -> some View {
         ZStack(alignment: .leading) {
-            ForEach(m.p.images) { i in
-                LaneBlock(label: "Picture", start: CGFloat(i.start), length: CGFloat(i.end - i.start), pps: pps, height: 28,
-                          fill: Color(hex: 0x24365C), selected: m.selectedImage == i.id) {
-                    m.selectedImage = i.id; m.selectedText = nil; m.selectedSeg = nil; m.selectedSound = nil
+            ForEach(row) { i in
+                if i.sticker != nil {
+                    OverlayBlock(label: i.sticker ?? "", start: i.start, end: i.end, pps: pps, height: ovH,
+                                 fill: Color(hex: 0xB4610F), selected: m.selectedSticker == i.id, textColor: Color(hex: 0xFFF3E0),
+                                 retime: { a, b in m.updateSticker(i.id) { $0.start = max(0, $0.start + a); $0.end = max($0.start + 0.1, $0.end + b) } }) {
+                        m.selectNone(); m.selectedSticker = i.id
+                    }
+                } else {
+                    OverlayBlock(label: "Image", start: i.start, end: i.end, pps: pps, height: ovH,
+                                 fill: Color(hex: 0x3B2F5C), selected: m.selectedImage == i.id,
+                                 retime: { a, b in m.updateImage(i.id) { $0.start = max(0, $0.start + a); $0.end = max($0.start + 0.1, $0.end + b) } }) {
+                        m.selectNone(); m.selectedImage = i.id
+                    }
                 }
             }
         }
-        .frame(height: 28, alignment: .leading)
+        .frame(height: ovH, alignment: .leading)
     }
 
     private func soundLane(pps: CGFloat) -> some View {
         ZStack(alignment: .leading) {
             ForEach(m.p.sounds) { snd in
-                LaneBlock(label: snd.name, start: CGFloat(snd.at), length: CGFloat(snd.duration), pps: pps, height: 26,
-                          fill: Color(hex: 0x1E4A36), selected: m.selectedSound == snd.id) {
-                    m.selectedSound = snd.id; m.selectedText = nil; m.selectedImage = nil; m.selectedSeg = nil
+                OverlayBlock(label: snd.name, start: snd.at, end: snd.at + snd.duration, pps: pps, height: sndH,
+                             fill: Color(hex: 0x3A2A12), selected: m.selectedSound == snd.id, textColor: Color(hex: 0xFFE2B8),
+                             border: Color(hex: 0x6B4A1C), selColor: Color(hex: 0xFFC27A), handles: false,
+                             retime: { a, _ in m.updateSound(snd.id) { $0.at = max(0, $0.at + a) } }) {
+                    m.selectNone(); m.selectedSound = snd.id
                 }
             }
         }
-        .frame(height: 26, alignment: .leading)
+        .frame(height: sndH, alignment: .leading)
     }
 
     private func captionLane(pps: CGFloat) -> some View {
         let chunks = m.captionChunks()
         return ZStack(alignment: .leading) {
             ForEach(Array(chunks.enumerated()), id: \.offset) { _, c in
-                RoundedRectangle(cornerRadius: 4).fill(BT.accent.opacity(0.2))
-                    .frame(width: max(4, CGFloat(c.end - c.start) * pps - 2), height: 24)
+                Text(c.text).font(BT.font(10)).foregroundStyle(Color(hex: 0xB9CDF5)).lineLimit(1)
+                    .padding(.horizontal, 5)
+                    .frame(width: max(3, CGFloat(c.end - c.start) * pps - 1), height: capH - 4, alignment: .leading)
+                    .background(RoundedRectangle(cornerRadius: 4).fill(Color(hex: 0x24324D)))
+                    .clipped()
                     .offset(x: CGFloat(c.start) * pps)
             }
         }
-        .frame(height: 24, alignment: .leading)
+        .frame(height: capH, alignment: .leading)
     }
 
     private func videoLane(pps: CGFloat) -> some View {
@@ -141,27 +190,48 @@ struct TimelineView: View {
         let segs = Array(m.shown.enumerated())
         return ZStack(alignment: .leading) {
             ForEach(segs, id: \.element.id) { pair in
-                SegmentBlock(s: pair.element, label: label(for: pair.offset), start: CGFloat(st[pair.element.id] ?? 0),
-                             pps: pps, height: laneH, selected: m.selectedSeg == pair.element.id,
-                             wave: wave(for: pair.element),
-                             trim: { a, b in m.trim(pair.element.id, startBy: a, endBy: b) }) {
-                    m.selectedSeg = pair.element.id; m.selectedText = nil; m.selectedImage = nil; m.selectedSound = nil
+                SegmentBlock(s: pair.element, label: label(for: pair.element, pair.offset), start: CGFloat(st[pair.element.id] ?? 0),
+                             pps: pps, height: vidH, selected: m.selectedSeg == pair.element.id,
+                             wave: wave(for: pair.element), allMuted: m.p.review.muteAll,
+                             fx: m.p.effects.filter { $0.segmentID == pair.element.id }.map(\.kind.name),
+                             trim: { a, b in m.trim(pair.element.id, startBy: a, endBy: b) },
+                             mute: { m.selectedSeg = pair.element.id; m.toggleMute() }) {
+                    m.selectNone(); m.selectedSeg = pair.element.id
                 }
             }
         }
-        .frame(height: laneH, alignment: .leading)
+        .frame(height: vidH, alignment: .leading)
     }
 
-    /// The clip's slice of the waveform (peaks, 50/s), about 2 bars per point.
+    /// The clip's slice of the waveform (peaks, 50/s).
     private func wave(for s: BTSegment) -> [Float] {
         guard s.source == nil, !m.p.waveform.isEmpty else { return [] }
         let a = max(0, Int(s.start * 50)), b = min(m.p.waveform.count, Int(s.end * 50))
         return a < b ? Array(m.p.waveform[a..<b]) : []
     }
 
-    private func label(for i: Int) -> String {
+    /// What the clip says (talking heads) or its section/slot name (text posts, demo).
+    private func label(for s: BTSegment, _ i: Int) -> String {
+        if let t = s.text, !t.isEmpty { return t }
+        if s.source == nil, !m.p.words.isEmpty {
+            let w = m.p.words.filter { !$0.auto && $0.mid >= s.start && $0.mid < s.end }.map(\.w).joined(separator: " ")
+            if !w.isEmpty { return w }
+        }
         if m.p.kind == .textPost, m.p.texts.indices.contains(i) { return m.p.texts[i].text }
-        return "Clip \(i + 1)"
+        return ""
+    }
+}
+
+struct Triangle: Shape {
+    func path(in r: CGRect) -> Path { Path { p in p.move(to: CGPoint(x: r.minX, y: r.minY)); p.addLine(to: CGPoint(x: r.maxX, y: r.minY)); p.addLine(to: CGPoint(x: r.midX, y: r.maxY)); p.closeSubpath() } }
+}
+
+/// The artifact's speaker icon (muteIcon).
+struct MuteIcon: View {
+    let muted: Bool
+    var body: some View {
+        SVGShape(muted ? "M4 9h3l4-4v14l-4-4H4z M16 9l5 6 M21 9l-5 6" : "M4 9h3l4-4v14l-4-4H4z M15.5 8.5a5 5 0 0 1 0 7 M18.5 5.5a9 9 0 0 1 0 13")
+            .stroke(style: StrokeStyle(lineWidth: 2, lineCap: .round, lineJoin: .round))
     }
 }
 
@@ -172,17 +242,18 @@ struct TimelineRuler: View {
     let height: CGFloat
 
     var body: some View {
-        let step: CGFloat = pps > 140 ? 0.5 : (pps > 60 ? 1 : 5)
+        // artifact: the first of 0.5 · 1 · 2 · 5 · 10 · 15 · 30 · 60 s that is ≥ 70px apart
+        let step: CGFloat = [0.5, 1, 2, 5, 10, 15, 30, 60].first { $0 * pps >= 70 } ?? 120
         let marks: [CGFloat] = Array(stride(from: 0, through: total, by: step))
         return ZStack(alignment: .topLeading) {
             Rectangle().fill(BT.border).frame(height: 1).offset(y: height - 1)
             ForEach(marks, id: \.self) { t in
-                VStack(alignment: .leading, spacing: 2) {
-                    Text(Self.label(Double(t), fine: step < 1))
-                        .font(.system(size: 10, design: .monospaced)).foregroundStyle(BT.dim)
-                    Rectangle().fill(BT.border2).frame(width: 1, height: 6)
+                HStack(alignment: .top, spacing: 0) {
+                    Rectangle().fill(Color(hex: 0x2E2E36)).frame(width: 1, height: height)
+                    Text(Self.label(Double(t), fine: step < 1)).font(BT.font(10)).foregroundStyle(BT.dim).monospacedDigit()
+                        .padding(.leading, 4).padding(.top, 1)
                 }
-                .offset(x: t * pps + 2)
+                .offset(x: t * pps)
             }
         }
         .frame(width: width, height: height, alignment: .topLeading)
@@ -193,24 +264,54 @@ struct TimelineRuler: View {
     }
 }
 
-struct TextBlock: View {
-    let t: BTTextOverlay
+/// A text / picture / sound on its lane: drag it to move, drag its ends to change timing.
+struct OverlayBlock: View {
+    let label: String
+    let start: Double
+    let end: Double
     let pps: CGFloat
+    let height: CGFloat
+    let fill: Color
     let selected: Bool
+    var textColor: Color = BT.text
+    var border: Color? = nil
+    var selColor: Color = .white
+    var handles = true
+    var retime: (Double, Double) -> Void = { _, _ in }
     let tap: () -> Void
+    @State private var dl: CGFloat = 0
+    @State private var dr: CGFloat = 0
+    @State private var dm: CGFloat = 0
 
     var body: some View {
-        let w: CGFloat = max(24, CGFloat(t.end - t.start) * pps - 2)
-        Text(t.text).font(BT.font(11)).lineLimit(1)
-            .padding(.horizontal, 8)
-            .frame(width: w, height: 28, alignment: .leading)
-            .background(RoundedRectangle(cornerRadius: 4).fill(Color(hex: 0x5C2A3C)))
-            .overlay(RoundedRectangle(cornerRadius: 4).stroke(selected ? BT.accent : Color.clear, lineWidth: 2))
-            .offset(x: CGFloat(t.start) * pps)
+        let w = max(6, CGFloat(end - start) * pps)
+        Text(label).font(BT.font(11)).foregroundStyle(textColor).lineLimit(1)
+            .padding(.horizontal, 10)
+            .frame(width: max(6, w - dl + dr), height: height, alignment: .leading)
+            .background(RoundedRectangle(cornerRadius: 6).fill(fill))
+            .overlay { if let border { RoundedRectangle(cornerRadius: 6).strokeBorder(border, lineWidth: 1) } }
+            .overlay(RoundedRectangle(cornerRadius: 6).stroke(selected ? selColor : Color.clear, lineWidth: 2))
+            .clipShape(Rectangle().offset(x: -3, y: -3).size(width: 9999, height: height + 6))
+            .overlay(alignment: .leading) { if handles { edge { dl = $0 } done: { retime(Double($0 / pps), 0); dl = 0 } } }
+            .overlay(alignment: .trailing) { if handles { edge { dr = $0 } done: { retime(0, Double($0 / pps)); dr = 0 } } }
+            .offset(x: CGFloat(start) * pps + dl + dm)
             .onTapGesture(perform: tap)
+            .gesture(DragGesture(minimumDistance: 3).onChanged { dm = $0.translation.width }.onEnded { g in
+                let d = Double(g.translation.width / pps); dm = 0; tap(); retime(d, d)
+            })
+    }
+
+    private func edge(_ moving: @escaping (CGFloat) -> Void, done: @escaping (CGFloat) -> Void) -> some View {
+        Rectangle().fill(Color.white.opacity(0.001)).frame(width: 8)
+            .gesture(DragGesture(minimumDistance: 1).onChanged { moving($0.translation.width) }.onEnded { done($0.translation.width) })
+            #if os(macOS)
+            .onHover { inside in if inside { NSCursor.resizeLeftRight.push() } else { NSCursor.pop() } }
+            #endif
     }
 }
 
+/// A kept clip on the video lane (artifact: .seg.keep): pink 2px border, pink 9px edge handles,
+/// what you said, a blue waveform along the bottom, speed / effect tags and how long it plays.
 struct SegmentBlock: View {
     let s: BTSegment
     let label: String
@@ -219,78 +320,102 @@ struct SegmentBlock: View {
     let height: CGFloat
     let selected: Bool
     var wave: [Float] = []
+    var allMuted = false
+    var fx: [String] = []
     var trim: (Double, Double) -> Void = { _, _ in }
+    var mute: () -> Void = {}
     let tap: () -> Void
     @State private var dragA: CGFloat = 0
     @State private var dragB: CGFloat = 0
+    @State private var hover = false
 
     private var length: Double { s.keep ? s.playDuration : s.duration }
-    private var badge: String {
-        var b = String(format: "%.1fs", length)
-        if s.keep && s.speed != 1 { b += " · " + EditorModel.speedLabel(s.speed) }
-        return b
-    }
+    private var dur: String { length < 60 ? String(format: "%.1fs", length) : String(format: "%d:%02d", Int(length) / 60, Int(length.rounded()) % 60) }
 
     var body: some View {
-        let w: CGFloat = max(8, CGFloat(length) * pps - 2)
-        let border: Color = s.keep ? BT.accent : BT.border2
-        let dash: [CGFloat] = s.keep ? [] : [4, 3]
+        let w: CGFloat = max(4, CGFloat(length) * pps - 2)
+        let ww = max(4, w - dragA + dragB)
         ZStack(alignment: .topLeading) {
-            RoundedRectangle(cornerRadius: 6).fill(s.keep ? BT.surface2 : BT.surface)
-            if !wave.isEmpty { WaveShape(values: wave).fill(BT.muted.opacity(0.35)).padding(.vertical, 6).allowsHitTesting(false) }
-            HStack(spacing: 4) {
-                Text(label).lineLimit(1)
-                if s.muted { Image(systemName: "speaker.slash") }
-                if s.flipped { Image(systemName: "arrow.left.and.right") }
+            RoundedRectangle(cornerRadius: 6).fill(s.keep ? Color(hex: 0x2B2B33) : Color(hex: 0x1F1F25))
+            if !wave.isEmpty {
+                BottomWave(values: wave).fill(Color(red: 76 / 255, green: 141 / 255, blue: 1, opacity: 0.95))
+                    .frame(height: height * 0.55).frame(maxHeight: .infinity, alignment: .bottom)
+                    .opacity(s.muted || allMuted ? 0.25 : 0.9)
+                    .allowsHitTesting(false)
             }
-            .font(BT.font(11)).padding(6)
-            Text(badge)
-                .font(BT.font(10, .semibold))
-                .padding(.horizontal, 4).padding(.vertical, 1)
-                .background(RoundedRectangle(cornerRadius: 3).fill(Color.black.opacity(0.6)))
-                .frame(maxWidth: .infinity, maxHeight: .infinity, alignment: .bottomTrailing)
-                .padding(5)
+            Text(label).font(BT.font(11)).lineLimit(1).shadow(color: .black, radius: 1, y: 1)
+                .padding(.leading, 14).padding(.trailing, 36).padding(.top, 6)
+            if s.keep && s.speed != 1 {
+                tag(EditorModel.speedLabel(s.speed)).frame(maxWidth: .infinity, maxHeight: .infinity, alignment: .bottomLeading).padding(.leading, 12).padding(.bottom, 4)
+            }
+            if CGFloat(length) * pps >= 46 {
+                tag(dur).frame(maxWidth: .infinity, maxHeight: .infinity, alignment: .bottomTrailing).padding(.trailing, 12).padding(.bottom, 4)
+            }
+            if !fx.isEmpty {
+                Text(Array(Set(fx)).sorted().joined(separator: " + ")).font(BT.font(9, .bold)).foregroundStyle(BT.onAccent)
+                    .padding(.horizontal, 4).padding(.vertical, 1)
+                    .background(RoundedRectangle(cornerRadius: 4).fill(BT.accent))
+                    .frame(maxWidth: .infinity, maxHeight: .infinity, alignment: .topTrailing).padding(.trailing, s.muted || hover ? 36 : 12).padding(.top, 3)
+            }
+            if s.muted || hover {
+                Button(action: mute) {
+                    MuteIcon(muted: s.muted).frame(width: 11, height: 11)
+                        .foregroundStyle(s.muted ? BT.onAccent : Color.white)
+                        .frame(width: 20, height: 20)
+                        .background(RoundedRectangle(cornerRadius: 5).fill(s.muted ? BT.accent : Color.black.opacity(0.55)))
+                }
+                .buttonStyle(.plain)
+                .help(s.muted ? "This clip is muted. Click to unmute" : "Mute this clip")
+                .frame(maxWidth: .infinity, alignment: .topTrailing).padding(.trailing, 12).padding(.top, 3)
+            }
         }
-        .frame(width: max(8, w - dragA + dragB), height: height)
-        .overlay(RoundedRectangle(cornerRadius: 6).stroke(border, style: StrokeStyle(lineWidth: selected ? 3 : 2, dash: dash)))
-        .overlay(alignment: .leading) { handle { dragA = $0 } done: { trim(Double($0 / pps) * (s.keep ? s.speed : 1), 0); dragA = 0 } }
-        .overlay(alignment: .trailing) { handle { dragB = $0 } done: { trim(0, Double($0 / pps) * (s.keep ? s.speed : 1)); dragB = 0 } }
-        .opacity(s.keep ? 1 : 0.5)
+        .frame(width: ww, height: height)
+        .clipShape(RoundedRectangle(cornerRadius: 6))
+        .overlay {
+            if s.keep { RoundedRectangle(cornerRadius: 6).strokeBorder(BT.accent, lineWidth: 2) }
+            else { RoundedRectangle(cornerRadius: 6).strokeBorder(Color(hex: 0x4A4A55), style: StrokeStyle(lineWidth: 1, dash: [4, 3])) }
+        }
+        .overlay(alignment: .leading) { if s.keep { handle(left: true) { dragA = $0 } done: { trim(Double($0 / pps) * s.speed, 0); dragA = 0 } } }
+        .overlay(alignment: .trailing) { if s.keep { handle(left: false) { dragB = $0 } done: { trim(0, Double($0 / pps) * s.speed); dragB = 0 } } }
+        .padding(1)
+        .overlay(RoundedRectangle(cornerRadius: 7).stroke(selected ? Color.white : Color.clear, lineWidth: 2))
         .offset(x: start * pps + dragA)
+        .onHover { hover = $0 }
         .onTapGesture(perform: tap)
     }
-}
 
-extension SegmentBlock {
-    /// A grab bar on a clip's edge: drag to trim.
-    func handle(_ moving: @escaping (CGFloat) -> Void, done: @escaping (CGFloat) -> Void) -> some View {
-        Rectangle().fill(Color.white.opacity(0.001)).frame(width: 10)
-            .overlay(Capsule().fill(BT.accent).frame(width: 3, height: 18).opacity(selected ? 1 : 0))
-            .gesture(DragGesture(minimumDistance: 2).onChanged { moving($0.translation.width) }.onEnded { done($0.translation.width) })
+    private func tag(_ t: String) -> some View {
+        Text(t).font(BT.font(10, .bold)).monospacedDigit().foregroundStyle(.white)
+            .padding(.horizontal, 5).padding(.vertical, 1)
+            .background(RoundedRectangle(cornerRadius: 4).fill(Color(hex: 0x111114).opacity(0.85)))
+    }
+
+    /// The pink grab bar on a clip's edge: drag to bring back or trim footage.
+    func handle(left: Bool, _ moving: @escaping (CGFloat) -> Void, done: @escaping (CGFloat) -> Void) -> some View {
+        UnevenRoundedRectangle(topLeadingRadius: left ? 4 : 0, bottomLeadingRadius: left ? 4 : 0, bottomTrailingRadius: left ? 0 : 4, topTrailingRadius: left ? 0 : 4)
+            .fill(BT.accent).frame(width: 9)
+            .gesture(DragGesture(minimumDistance: 1).onChanged { moving($0.translation.width) }.onEnded { done($0.translation.width) })
             #if os(macOS)
             .onHover { inside in if inside { NSCursor.resizeLeftRight.push() } else { NSCursor.pop() } }
             #endif
     }
 }
 
-/// A plain block on a lane (pictures, sounds).
-struct LaneBlock: View {
-    let label: String
-    let start: CGFloat
-    let length: CGFloat
-    let pps: CGFloat
-    let height: CGFloat
-    let fill: Color
-    let selected: Bool
-    let tap: () -> Void
-    var body: some View {
-        Text(label).font(BT.font(11)).lineLimit(1)
-            .padding(.horizontal, 8)
-            .frame(width: max(24, length * pps - 2), height: height, alignment: .leading)
-            .background(RoundedRectangle(cornerRadius: 4).fill(fill))
-            .overlay(RoundedRectangle(cornerRadius: 4).stroke(selected ? BT.accent : Color.clear, lineWidth: 2))
-            .offset(x: start * pps)
-            .onTapGesture(perform: tap)
+/// Waveform bars standing on the bottom edge (the artifact's .cwave).
+struct BottomWave: Shape {
+    let values: [Float]
+    func path(in r: CGRect) -> Path {
+        var p = Path()
+        guard !values.isEmpty, r.width > 0 else { return p }
+        let cols = max(1, Int(r.width))
+        let step = Double(values.count) / Double(cols)
+        for x in 0..<cols {
+            let lo = Int(Double(x) * step), hi = max(lo + 1, min(values.count, Int(Double(x + 1) * step) + 1))
+            let v = CGFloat(values[min(lo, values.count - 1)..<min(hi, values.count)].max() ?? 0)
+            let h = max(1, v * r.height)
+            p.addRect(CGRect(x: r.minX + CGFloat(x), y: r.maxY - h, width: 1, height: h))
+        }
+        return p
     }
 }
 

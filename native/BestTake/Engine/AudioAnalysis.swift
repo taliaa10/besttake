@@ -170,6 +170,7 @@ enum CutPipeline {
         p.waveform = wave
         p.segments = CutEngine.build(words: words, duration: p.sourceDuration, s: p.cut, wave: wave, voice: voice)
         p.baseline = p.segments
+        Learning.apply(to: &p, library.settings.learn)   // your usual trims, speed, captions
         p.status = "ready"
         progress(1)
         return p

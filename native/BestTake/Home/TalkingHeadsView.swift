@@ -11,6 +11,7 @@ struct TalkingHeadsView: View {
     var open: (UUID) -> Void
 
     @State private var dropping = false
+    @State private var exportingAll: String?
     @State private var picking = false
     #if os(iOS)
     @State private var photoItems: [PhotosPickerItem] = []
@@ -26,9 +27,6 @@ struct TalkingHeadsView: View {
                     .font(BT.font(14)).foregroundStyle(BT.muted)
             }
             drop
-            #if os(macOS)
-            phoneBar
-            #endif
             sections
         }
         .fileImporter(isPresented: $picking, allowedContentTypes: [.movie, .video, .mpeg4Movie, .quickTimeMovie], allowsMultipleSelection: true) { r in
@@ -124,7 +122,10 @@ struct TalkingHeadsView: View {
                         hint: needProductHint(review), empty: "Nothing waiting. Finished cuts land here.") { p in
                     [("Approve", true, { approve(p) })]
                 }
-                section("Approved", approved, tone: .green, hint: nil, empty: nil) { p in
+                section("Approved", approved, tone: .green, hint: nil, empty: "Approve videos above, then export them together.",
+                        trailing: AnyView(Button(exportingAll ?? "Export all approved (\(approved.count))") { exportAll(approved) }
+                            .buttonStyle(BTButtonStyle(kind: .primary)).disabled(approved.isEmpty || exportingAll != nil)
+                            .help("Renders each one into your Content folder › Brand › Approved, with the note your TikTok draft uploader reads"))) { p in
                     [("Back to review", false, { var q = p; q.review.approved = false; library.save(q) })]
                 }
                 if !editing.isEmpty {
@@ -141,6 +142,34 @@ struct TalkingHeadsView: View {
         }
     }
 
+    /// Export all approved (artifact: exportAllApproved): oldest approval first; each needs a product with an ID.
+    private func exportAll(_ list: [BTProject]) {
+        let todo = list.sorted { ($0.review.approvedAt ?? .distantPast) < ($1.review.approvedAt ?? .distantPast) }
+        exportingAll = "Exporting…"
+        let box = ProgressBox.shared
+        box.start("Exporting 1 of \(todo.count)")
+        Task { @MainActor in
+            var done = 0
+            for (i, p) in todo.enumerated() {
+                if box.cancelled { break }
+                let head = "Exporting \(i + 1) of \(todo.count)"
+                box.step(head, "\(p.name): opening…", Double(i) / Double(todo.count))
+                guard let pr = library.product(for: p), !pr.id.isEmpty else { box.addLog("\(p.name): export failed (no product with an ID)\n"); continue }
+                let m = EditorModel(project: p, library: library)
+                do {
+                    _ = try await m.render { f in DispatchQueue.main.async { box.step(nil, "\(p.name): rendering \(Int(f * 100))%…", (Double(i) + f) / Double(todo.count)) } }
+                    done += 1
+                } catch { box.addLog("\(p.name): export failed (\(error.localizedDescription))\n") }
+            }
+            exportingAll = nil
+            if done == 0 { box.done("Nothing exported", box.cancelled ? "Stopped." : "See the notes below.") }
+            else {
+                box.done("Exported \(done)", "They’re in your Content folder › Brand › Approved with the note your TikTok draft uploader reads. Run your uploader to save them as TikTok drafts.")
+                box.showDrafts = true
+            }
+        }
+    }
+
     private func needProductHint(_ list: [BTProject]) -> String? {
         let n = list.filter { library.product(for: $0) == nil }.count
         return n > 0 ? "\(n) still need\(n > 1 ? "" : "s") a product" : nil
@@ -152,11 +181,12 @@ struct TalkingHeadsView: View {
         q.review.approved = true
         q.review.approvedAt = Date()
         library.save(q)
+        Learning.learn(from: q, into: &library.settings.learn)
         Toast.shared.show("Approved. Export the batch when you’re ready.")
     }
 
     @ViewBuilder
-    private func section(_ title: String, _ items: [BTProject], tone: CountChip.Tone, hint: String?, empty: String?,
+    private func section(_ title: String, _ items: [BTProject], tone: CountChip.Tone, hint: String?, empty: String?, trailing: AnyView? = nil,
                          buttons: @escaping (BTProject) -> [(String, Bool, () -> Void)]) -> some View {
         if !items.isEmpty || empty != nil {
             VStack(alignment: .leading, spacing: 12) {
@@ -165,6 +195,7 @@ struct TalkingHeadsView: View {
                     CountChip(n: items.count, tone: tone)
                     if let hint { Text(hint).font(BT.font(12)).foregroundStyle(BT.muted) }
                     Spacer()
+                    trailing
                 }
                 if items.isEmpty, let empty {
                     Text(empty).font(BT.font(12)).foregroundStyle(BT.muted)

@@ -313,20 +313,20 @@ enum CutEngine {
             for (a, b) in spans.sorted(by: { $0.0 < $1.0 }) {
                 if let l = keep.last, a - l.1 < 0.1 { keep[keep.count - 1].1 = max(l.1, b) } else { keep.append((a, b)) }
             }
-            if keep.isEmpty { var c = g; c.keep = false; out.append(c); continue }
+            if keep.isEmpty { var c = g; c.keep = false; c.reason = "silence"; out.append(c); continue }
             var t = g.start
             for (a0, b) in keep {
                 var a = max(a0, t)
                 if b - a < 0.12 { continue }
-                if a - t > 0.02 { out.append(seg(g, t, a, keep: false)) } else { a = t }
+                if a - t > 0.02 { var c = seg(g, t, a, keep: false); c.reason = "silence"; out.append(c) } else { a = t }
                 out.append(seg(g, a, b, keep: true))
                 t = b
             }
-            if g.end - t > 0.001 { out.append(seg(g, t, g.end, keep: false)) }
+            if g.end - t > 0.001 { var c = seg(g, t, g.end, keep: false); c.reason = "silence"; out.append(c) }
         }
         var merged: [BTSegment] = []
         for g in out {
-            if let last = merged.last, !last.keep, !g.keep { merged[merged.count - 1].end = g.end }
+            if let last = merged.last, !last.keep, !g.keep { merged[merged.count - 1].end = g.end; if last.reason == "silence" { merged[merged.count - 1].reason = g.reason } }
             else { merged.append(g) }
         }
         return merged
@@ -358,16 +358,21 @@ enum CutEngine {
             lastKept = i
         }
         if !s.removeSilence && !iv.isEmpty { iv[0].0 = 0; iv[iv.count - 1].1 = duration }
+        // why a stretch was cut (artifact: reason): retake › filler › silence
+        func why(_ a: Double, _ b: Double) -> String {
+            let inside = words.indices.filter { words[$0].mid >= a && words[$0].mid < b }.map { tags[$0] }
+            return inside.contains(.retake) ? "retake" : inside.contains(.filler) ? "filler" : "silence"
+        }
         var segs: [BTSegment] = []
         var t = 0.0
         for (a0, b) in iv {
             var a = a0
-            if a - t > 0.04 { segs.append(BTSegment(start: t, end: a, keep: false)) }
+            if a - t > 0.04 { segs.append(BTSegment(start: t, end: a, keep: false, reason: why(t, a))) }
             else if !segs.isEmpty { segs[segs.count - 1].end = a } else { a = 0 }
             segs.append(BTSegment(start: a, end: b))
             t = b
         }
-        if duration - t > 0.04 { segs.append(BTSegment(start: t, end: duration, keep: false)) }
+        if duration - t > 0.04 { segs.append(BTSegment(start: t, end: duration, keep: false, reason: why(t, duration))) }
         else if !segs.isEmpty { segs[segs.count - 1].end = duration }
         if segs.isEmpty { segs.append(BTSegment(start: 0, end: duration, keep: false)) }
         return tighten(segs, wave: wave, words: words, s: s, voice: voice)

@@ -1,146 +1,328 @@
 import SwiftUI
 import UniformTypeIdentifiers
 
-/// POST DETAILS (artifact: detailsForm): product, button name, caption, sound, campaign hashtags, mute all.
+/// .field input: 38 tall, #16161B, 14pt, amber border when something's missing.
+struct BTInput: ViewModifier {
+    var warn = false
+    var multiline = false
+    func body(content: Content) -> some View {
+        content
+            .textFieldStyle(.plain)
+            .font(BT.font(14))
+            .foregroundStyle(BT.text)
+            .padding(.horizontal, 10)
+            .padding(.vertical, multiline ? 10 : 0)
+            .frame(minHeight: 38, alignment: multiline ? .topLeading : .leading)
+            .background(RoundedRectangle(cornerRadius: 8).fill(Color(hex: 0x16161B)))
+            .overlay(RoundedRectangle(cornerRadius: 8).stroke(warn ? BT.amber.opacity(0.75) : BT.border2, lineWidth: 1))
+    }
+}
+extension View { func btInput(warn: Bool = false, multiline: Bool = false) -> some View { modifier(BTInput(warn: warn, multiline: multiline)) } }
+
+/// The amber "not filled in" line under a field (warnings only, nothing is blocked).
+struct FieldWarn: View {
+    let text: String
+    init(_ t: String) { text = t }
+    var body: some View { Text("⚠ " + text).font(BT.font(11.5)).foregroundStyle(BT.amber) }
+}
+
+// MARK: - Details
+
+/// POST DETAILS (artifact: detailsForm): product, button name, caption, sound, campaign hashtags.
 struct DetailsPanel: View {
     @ObservedObject var m: EditorModel
     @EnvironmentObject var library: Library
-    @State private var findProduct = ""
+    @State private var showProducts = false
+    @State private var writing = false
 
     var body: some View {
         let product = library.product(for: m.p)
-        VStack(alignment: .leading, spacing: 14) {
-            HStack(spacing: 6) {
-                Eyebrow("Post details")
-                Text(m.p.review.approved ? "Approved" : (product != nil ? "Ready" : "Needs product"))
-                    .font(BT.font(12, .medium)).foregroundStyle(m.p.review.approved ? Color(hex: 0x7FE0B5) : (product != nil ? BT.muted : BT.amber))
-            }
-            field("Product") {
-                Menu {
-                    let used = library.settings.productUse
-                    let sorted = library.settings.products.sorted { (used[$0.key] ?? 0) > (used[$1.key] ?? 0) }
-                    if sorted.isEmpty { Text("No products yet: add them in Products & settings") }
-                    ForEach(sorted) { p in
-                        Button("\(p.name) (\(p.brand))") {
-                            m.editDetails {
-                                $0.productKey = p.key
-                                if $0.linkName.isEmpty { $0.linkName = p.linkName }
-                                if $0.hashtags.isEmpty { $0.hashtags = p.tags }
+        let r = m.p.review
+        BTCollapse(title: "Post details", state: r.approved ? "Approved" : (product == nil ? "Needs product" : "Ready"),
+                   stateColor: r.approved ? Color(hex: 0x7FE0B5) : (product == nil ? BT.amber : BT.muted)) {
+            VStack(alignment: .leading, spacing: 16) {
+                field("Product") {
+                    ProductPicker(selected: r.productKey, warn: product == nil) { key in
+                        m.editDetails { $0.productKey = key }
+                        library.noteProductUse(key)
+                        m.objectWillChange.send()
+                    } addNew: { Modals.shared.showProducts(adding: true) }
+                    if let product {
+                        Text("ID \(product.id.isEmpty ? "missing" : product.id)\(product.shop.isEmpty ? "" : " · " + product.shop) · exports to \(product.brand)/Approved")
+                            .font(BT.font(12)).foregroundStyle(BT.muted)
+                    } else { FieldWarn("No product picked") }
+                }
+                field("Button name") {
+                    let def = product.map { String(($0.linkName.isEmpty ? $0.name : $0.linkName).prefix(30)) } ?? ""
+                    HStack(spacing: 6) {
+                        HStack(spacing: 0) {
+                            TextField(def.isEmpty ? "Type button text or pick from Trakr" : "Default: \(def)", text: binding(\.linkName, max: 30))
+                            if !r.linkName.isEmpty {
+                                Button { m.editDetails { $0.linkName = "" }; m.objectWillChange.send() } label: {
+                                    Text("×").font(.system(size: 16)).foregroundStyle(Color(hex: 0x8A8A99)).frame(width: 22, height: 22)
+                                }
+                                .buttonStyle(.plain).help("Clear (use the default)").accessibilityLabel("Clear button name")
                             }
-                            library.noteProductUse(p.key)
+                        }
+                        .btInput(warn: r.linkName.isEmpty)
+                        TrakrButton(kind: "button", brand: product?.brand ?? "", title: "Button text from Trakr", small: true) { it in
+                            m.editDetails { $0.linkName = String(it.copyText.trimmingCharacters(in: .whitespacesAndNewlines).prefix(30)) }
                             m.objectWillChange.send()
                         }
                     }
-                } label: {
                     HStack {
-                        Text(product?.name ?? (library.settings.products.isEmpty ? "No products yet" : "Pick a product…"))
-                            .foregroundStyle(product == nil ? BT.muted : BT.text)
+                        if r.linkName.trimmingCharacters(in: .whitespaces).isEmpty {
+                            FieldWarn("No button name" + (def.isEmpty ? "" : " · it’ll use “\(def)”"))
+                        }
                         Spacer()
-                        if let product { Text(product.brand).foregroundStyle(BT.muted) }
-                        Text("▾").foregroundStyle(BT.muted)
+                        Text("\(r.linkName.count) / 30").font(BT.font(12)).foregroundStyle(BT.muted)
                     }
-                    .font(BT.font(14))
-                    .padding(.horizontal, 10).frame(height: 38)
-                    .background(RoundedRectangle(cornerRadius: 8).fill(BT.surface))
-                    .overlay(RoundedRectangle(cornerRadius: 8).stroke(product == nil ? BT.amber.opacity(0.7) : BT.border2))
-                    .contentShape(Rectangle())
                 }
-                .menuStyle(.button)
-                .buttonStyle(.plain)
-                .menuIndicator(.hidden)
-                if let product {
-                    Text("ID \(product.id.isEmpty ? "missing" : product.id)\(product.shop.isEmpty ? "" : " · " + product.shop) · exports to \(product.brand)/Approved")
-                        .font(BT.font(12)).foregroundStyle(BT.muted)
-                } else { warn("No product picked") }
-            }
-            field("Button name", count: "\(m.p.review.linkName.count) / 30") {
-                HStack(spacing: 8) {
-                    TextField("Type button text or pick one", text: binding(\.linkName, max: 30)).btField(warn: m.p.review.linkName.isEmpty)
-                    Menu("From Trakr") {
-                        let vault = trakrLines.filter { $0.count <= 30 }
-                        if !vault.isEmpty { Section("Trakr copy") { ForEach(vault, id: \.self) { n in Button(n) { setLink(n) } } } }
-                        Section("Button names") { ForEach(library.settings.linkNames, id: \.self) { n in Button(n) { setLink(n) } } }
+                field("Caption") {
+                    TextField("Leave blank and one gets written from what you said", text: binding(\.caption), axis: .vertical)
+                        .lineLimit(4...8).btInput(warn: r.caption.isEmpty, multiline: true)
+                    HStack(spacing: 8) {
+                        Button(writing ? "Writing…" : "Write from transcript") { writeCaption() }.buttonStyle(BTButtonStyle(small: true)).disabled(m.p.words.isEmpty || writing)
+                        TrakrButton(kind: "caption", brand: product?.brand ?? "", title: "Captions from Trakr", small: true) { it in
+                            m.editDetails { $0.caption = it.copyText.trimmingCharacters(in: .whitespacesAndNewlines) }
+                            m.objectWillChange.send()
+                        }
                     }
-                    .menuStyle(.button).buttonStyle(BTButtonStyle()).fixedSize()
+                    if r.caption.trimmingCharacters(in: .whitespaces).isEmpty { FieldWarn("No caption yet · type one or pick From Trakr") }
                 }
-                if m.p.review.linkName.isEmpty { warn("No button name") }
-            }
-            field("Caption") {
-                TextField("Leave blank and one gets written from what you said", text: binding(\.caption), axis: .vertical)
-                    .lineLimit(3...6).btField(warn: m.p.review.caption.isEmpty)
-                    .padding(.vertical, 2)
-                HStack(spacing: 8) {
-                    Button("Write from transcript") { writeCaption() }.buttonStyle(BTButtonStyle(small: true)).disabled(m.p.words.isEmpty)
-                    Menu("From Trakr") {
-                        if trakrLines.isEmpty { Text("Paste your Trakr copy in the Copy tab first") }
-                        ForEach(trakrLines, id: \.self) { n in Button(String(n.prefix(60))) { m.editDetails { $0.caption = n }; m.objectWillChange.send() } }
+                field("Sound to add in TikTok") {
+                    HStack(spacing: 6) {
+                        TextField("e.g. Dance For You x Kiss it Better · bry", text: binding(\.soundNote)).btInput(warn: r.soundNote.isEmpty)
+                        SoundNoteMenu(current: r.soundNote) { s in
+                            m.editDetails { $0.soundNote = s.name }
+                            library.settings.tpSoundLast[s.id] = Date()
+                            m.objectWillChange.send()
+                        }
+                        if let s = library.settings.tpSounds.first(where: { $0.name == r.soundNote }), let u = URL(string: s.url.isEmpty ? s.video : s.url), u.scheme == "https" {
+                            Link("↗", destination: u).buttonStyle(BTButtonStyle(small: true)).help(s.url.isEmpty ? "Open the video that used it" : "Open the sound on TikTok")
+                        }
                     }
-                    .menuStyle(.button).buttonStyle(BTButtonStyle(small: true)).fixedSize()
+                    Text("In TikTok: tap Add sound → Favorites → this one, before you post.").font(BT.font(12)).foregroundStyle(BT.muted)
+                    if r.soundNote.trimmingCharacters(in: .whitespaces).isEmpty { FieldWarn("No sound picked") }
                 }
-                if m.p.review.caption.isEmpty { warn("No caption yet · type one or pick From Trakr") }
+                field("Campaign hashtags") {
+                    TextField("#campaigntag #another", text: binding(\.hashtags)).btInput()
+                    Text("The product's usual hashtags get added too.").font(BT.font(12)).foregroundStyle(BT.muted)
+                    if r.hashtags.trimmingCharacters(in: .whitespaces).isEmpty { FieldWarn("No campaign hashtags (only the product’s usual ones go on)") }
+                }
+                muteWarning
             }
-            field("Sound to add in TikTok") {
-                TextField("e.g. Dance For You x Kiss it Better · bry", text: binding(\.soundNote)).btField(warn: m.p.review.soundNote.isEmpty)
-                Text("In TikTok: tap Add sound → Favorites → this one, before you post.").font(BT.font(12)).foregroundStyle(BT.muted)
-                if m.p.review.soundNote.isEmpty { warn("No sound picked") }
+        }
+
+    }
+
+    /// Text posts: clips that still have their own sound (could be music from another video).
+    @ViewBuilder private var muteWarning: some View {
+        if m.p.kind == .textPost && !m.p.review.muteAll {
+            let loud = m.p.segments.filter { $0.keep && !$0.muted }
+            if !loud.isEmpty {
+                VStack(alignment: .leading, spacing: 8) {
+                    Text("⚠ \(loud.count == 1 ? "1 clip still has its sound" : "\(loud.count) clips still have their sound"): \(loud.map { ($0.text ?? "clip").components(separatedBy: " · ")[0] }.joined(separator: ", ")). It could be music from another video.")
+                        .font(BT.font(12)).foregroundStyle(BT.amber)
+                    Button("Mute all clip sound") { m.edit { $0.review.muteAll = true }; Toast.shared.show("Clip sound off (sounds you add in TikTok still play)") }
+                        .buttonStyle(BTButtonStyle(small: true))
+                }
+                .padding(10)
+                .background(RoundedRectangle(cornerRadius: 8).fill(Color(hex: 0x3A2A12).opacity(0.5)))
             }
-            field("Campaign hashtags") {
-                TextField("#campaigntag #another", text: binding(\.hashtags)).btField()
-            }
-            Button(m.p.review.muteAll ? "Unmute clip sound" : "Mute all clip sound") {
-                m.edit { $0.review.muteAll.toggle() }
-            }
-            .buttonStyle(BTButtonStyle())
         }
     }
 
-    private var trakrLines: [String] {
-        library.settings.copyVault.split(whereSeparator: \.isNewline).map { $0.trimmingCharacters(in: .whitespaces) }.filter { $0.count > 1 }
-    }
-
-    private func setLink(_ n: String) { m.editDetails { $0.linkName = String(n.prefix(30)) }; m.objectWillChange.send() }
-
-    /// A caption from the first thing you say (artifact: Write from transcript, without Claude).
+    /// A caption from what you said (artifact: Write from transcript): the first sentence, cleaned up.
     private func writeCaption() {
         let spoken = m.p.words.filter { !$0.auto && m.outTime($0.mid) != nil }.map(\.w)
         guard !spoken.isEmpty else { return }
-        var line = spoken.prefix(18).joined(separator: " ")
+        var line = spoken.prefix(22).joined(separator: " ")
         if let dot = line.firstIndex(where: { ".!?".contains($0) }) { line = String(line[...dot]) }
-        let tags = library.product(for: m.p)?.tags ?? ""
-        m.editDetails { $0.caption = line.prefix(1).lowercased() + line.dropFirst() + (tags.isEmpty ? "" : " " + tags) }
+        m.editDetails { $0.caption = line.prefix(1).uppercased() + line.dropFirst() }
         m.objectWillChange.send()
     }
 
     private func binding(_ kp: WritableKeyPath<BTReview, String>, max: Int = 5000) -> Binding<String> {
-        Binding(get: { m.p.review[keyPath: kp] }, set: { v in m.editDetails { $0[keyPath: kp] = String(v.prefix(max)) } })
+        Binding(get: { m.p.review[keyPath: kp] }, set: { v in m.editDetails { $0[keyPath: kp] = String(v.prefix(max)) }; m.objectWillChange.send() })
     }
 
-    private func warn(_ t: String) -> some View {
-        Label(t, systemImage: "exclamationmark.triangle.fill").font(BT.font(12, .medium)).foregroundStyle(BT.amber)
-    }
-
-    private func field<C: View>(_ label: String, count: String? = nil, @ViewBuilder _ c: () -> C) -> some View {
-        VStack(alignment: .leading, spacing: 6) {
-            HStack { Eyebrow(label); Spacer(); if let count { Text(count).font(BT.font(12)).foregroundStyle(BT.muted) } }
-            c()
-        }
+    private func field<C: View>(_ label: String, @ViewBuilder _ c: () -> C) -> some View {
+        VStack(alignment: .leading, spacing: 6) { Eyebrow(label); c() }
     }
 }
 
-/// TEXT & IMAGES (deskui.js textSec) + the selected text's settings.
+/// The searchable product picker (artifact: .prpick + .prpop): recent & most used first, then by brand.
+struct ProductPicker: View {
+    @EnvironmentObject var library: Library
+    let selected: String?
+    var warn = false
+    let pick: (String) -> Void
+    let addNew: () -> Void
+    @State private var open = false
+    @State private var q = ""
+
+    var body: some View {
+        let pr = library.settings.products.first { $0.key == selected }
+        Button { open.toggle() } label: {
+            HStack(spacing: 8) {
+                Text(pr?.name ?? (library.settings.products.isEmpty ? "No products yet" : "Pick a product…"))
+                    .foregroundStyle(pr == nil ? BT.muted : BT.text).lineLimit(1)
+                Spacer(minLength: 4)
+                if let pr { Text(pr.brand).font(BT.font(11)).foregroundStyle(BT.text.opacity(0.6)).lineLimit(1) }
+                Text("▾").font(BT.font(11)).foregroundStyle(BT.text.opacity(0.5))
+            }
+            .font(BT.font(14))
+            .padding(.horizontal, 10).frame(minHeight: 38)
+            .background(RoundedRectangle(cornerRadius: 8).fill(Color(hex: 0x1B1B20)))
+            .overlay(RoundedRectangle(cornerRadius: 8).stroke(warn ? BT.amber.opacity(0.75) : Color(hex: 0x2C2C33), lineWidth: 1))
+            .contentShape(Rectangle())
+        }
+        .buttonStyle(.plain)
+        .popover(isPresented: $open, arrowEdge: .bottom) { pop }
+    }
+
+    private func score(_ p: BTProduct) -> Int {
+        (library.settings.productUse[p.key] ?? 0) + library.projects.filter { $0.review.productKey == p.key && !$0.isDemo }.count
+    }
+
+    private var pop: some View {
+        let words = q.lowercased().split(separator: " ").map(String.init)
+        let all = library.settings.products.sorted { ($0.brand, $0.name) < ($1.brand, $1.name) }
+        let match = all.filter { p in let hay = "\(p.name) \(p.brand) \(p.tags) \(p.id)".lowercased(); return words.allSatisfy { hay.contains($0) } }
+        let top = words.isEmpty ? Array(all.filter { score($0) > 0 }.sorted { score($0) > score($1) }.prefix(6)) : []
+        let rest = words.isEmpty ? all.filter { p in !top.contains(p) } : match.sorted { score($0) > score($1) }
+        return VStack(alignment: .leading, spacing: 6) {
+            TextField("Search, or paste a TikTok Shop link…", text: $q).btField()
+            ScrollView {
+                VStack(alignment: .leading, spacing: 0) {
+                    if !top.isEmpty { head("Recent & most used"); ForEach(top) { row($0, sub: $0.brand) } }
+                    ForEach(Array(rest.enumerated()), id: \.element.key) { _, p in
+                        if words.isEmpty && p.brand != brandBefore(p, in: rest) { head(p.brand) }
+                        row(p, sub: words.isEmpty ? p.shop : p.brand)
+                    }
+                    if match.isEmpty && !words.isEmpty {
+                        if let id = Self.linkID(q), let hit = all.first(where: { $0.id == id }) { row(hit, sub: "\(hit.brand) · already in your products · …\(id.suffix(4))") }
+                        else { Text("No match").font(BT.font(12)).foregroundStyle(BT.muted).padding(8) }
+                    }
+                    Rectangle().fill(Color(hex: 0x2A2A31)).frame(height: 1).padding(.top, 4)
+                    Button { open = false; addNew() } label: { Text("+ Add a new product…").font(BT.font(12.5)).foregroundStyle(Color(hex: 0x9FC3FF)).padding(.horizontal, 8).padding(.vertical, 6).frame(maxWidth: .infinity, alignment: .leading).contentShape(Rectangle()) }
+                        .buttonStyle(.plain)
+                }
+            }
+            .frame(maxHeight: 320)
+        }
+        .padding(6)
+        .frame(width: 300)
+        .background(Color(hex: 0x17171B))
+        .preferredColorScheme(.dark)
+    }
+
+    private func brandBefore(_ p: BTProduct, in list: [BTProduct]) -> String? {
+        guard let i = list.firstIndex(of: p), i > 0 else { return nil }
+        return list[i - 1].brand
+    }
+
+    static func linkID(_ s: String) -> String? {
+        let t = s.trimmingCharacters(in: .whitespaces)
+        if t.count >= 15 && t.count <= 22 && t.allSatisfy(\.isNumber) { return t }
+        guard let r = t.range(of: #"/(\d{15,22})(?:[/?#]|$)"#, options: .regularExpression) else { return nil }
+        return String(t[r]).filter(\.isNumber)
+    }
+
+    private func head(_ t: String) -> some View {
+        Text(t.uppercased()).font(BT.font(10)).tracking(0.8).foregroundStyle(BT.text.opacity(0.5)).padding(.horizontal, 8).padding(.top, 8).padding(.bottom, 3)
+    }
+
+    private func row(_ p: BTProduct, sub: String) -> some View {
+        Button { pick(p.key); open = false } label: {
+            VStack(alignment: .leading, spacing: 1) {
+                HStack(spacing: 4) {
+                    if p.key == selected { Text("✓").foregroundStyle(Color(hex: 0x7EE2A8)) }
+                    Text(p.name).lineLimit(1)
+                }
+                .font(BT.font(13))
+                if !sub.isEmpty { Text(sub).font(BT.font(11)).foregroundStyle(BT.text.opacity(0.55)).lineLimit(1) }
+            }
+            .padding(.horizontal, 8).padding(.vertical, 6)
+            .frame(maxWidth: .infinity, alignment: .leading)
+            .background(RoundedRectangle(cornerRadius: 6).fill(p.key == selected ? Color(hex: 0x25252C) : .clear))
+            .contentShape(Rectangle())
+        }
+        .buttonStyle(.plain)
+    }
+}
+
+/// ▾ next to the sound field: your TikTok sounds, longest-unused first (artifact: sndpop).
+struct SoundNoteMenu: View {
+    @EnvironmentObject var library: Library
+    let current: String
+    let pick: (BTTikTokSound) -> Void
+    @State private var open = false
+    var body: some View {
+        Button("▾") { open.toggle() }
+            .buttonStyle(BTButtonStyle(small: true))
+            .help("Pick from your sounds")
+            .accessibilityLabel("Pick from your sounds")
+            .popover(isPresented: $open) {
+                let last = library.settings.tpSoundLast
+                let sorted = library.settings.tpSounds.sorted { (last[$0.id] ?? .distantPast) < (last[$1.id] ?? .distantPast) }
+                ScrollView {
+                    VStack(alignment: .leading, spacing: 2) {
+                        ForEach(sorted) { s in
+                            Button { pick(s); open = false } label: {
+                                VStack(alignment: .leading, spacing: 2) {
+                                    Text(s.name).font(BT.font(13)).foregroundStyle(BT.text)
+                                    Text([s.note, Self.ago(last[s.id])].filter { !$0.isEmpty }.joined(separator: " · ")).font(BT.font(11)).foregroundStyle(BT.muted)
+                                }
+                                .padding(.horizontal, 10).padding(.vertical, 7)
+                                .frame(maxWidth: .infinity, alignment: .leading)
+                                .background(RoundedRectangle(cornerRadius: 6).fill(s.name == current ? Color(hex: 0x25252C) : .clear))
+                                .contentShape(Rectangle())
+                            }
+                            .buttonStyle(.plain)
+                        }
+                    }
+                    .padding(6)
+                }
+                .frame(width: 340).frame(maxHeight: 360)
+                .background(Color(hex: 0x17171B))
+                .preferredColorScheme(.dark)
+            }
+    }
+    static func ago(_ d: Date?) -> String {
+        guard let d else { return "not used yet" }
+        let n = Int(Date().timeIntervalSince(d) / 86400)
+        return n <= 0 ? "used today" : n == 1 ? "used yesterday" : "used \(n) days ago"
+    }
+}
+
+/// Products & settings as a sheet (from "+ Add a new product…").
+struct ProductsSheet: View {
+    @EnvironmentObject var library: Library
+    var body: some View { EmptyView() }
+}
+
+// MARK: - Text
+
+/// TEXT & IMAGES (artifact: textSec).
 struct TextPanel: View {
     @ObservedObject var m: EditorModel
+    var showInspector = false
     @State private var pickingImage = false
     var body: some View {
-        VStack(alignment: .leading, spacing: 12) {
+        VStack(alignment: .leading, spacing: 10) {
             Eyebrow("Text & images")
             Button { m.addText() } label: { Label("Add text", systemImage: "textformat") }.buttonStyle(BTButtonStyle(full: true))
-            Button { pickingImage = true } label: { Label("Add image", systemImage: "photo") }
-                .buttonStyle(BTButtonStyle(full: true))
-            Text("Click a text on the video or timeline to change its style, size and colors.")
-                .font(BT.font(12)).foregroundStyle(BT.muted)
-            if m.selectedText != nil { TextInspector(m: m) }
-            if m.selectedImage != nil { ImageInspector(m: m) }
+            Button { pickingImage = true } label: { Label("Add image", systemImage: "photo") }.buttonStyle(BTButtonStyle(full: true))
+            StickerMenu(m: m, full: true)
+            Text("Click a text or picture on the video or timeline to change its style, size and colors in the panel on the right.")
+                .font(BT.font(12)).foregroundStyle(BT.muted).padding(.top, 6)
+            if showInspector {
+                if m.selectedText != nil { TextInspector(m: m) }
+                if m.selectedImage != nil { ImageInspector(m: m) }
+                if m.selectedSticker != nil { StickerInspector(m: m) }
+            }
         }
         .fileImporter(isPresented: $pickingImage, allowedContentTypes: [.image], allowsMultipleSelection: false) { r in
             if case .success(let urls) = r, let u = urls.first { m.addImage(u) }
@@ -148,50 +330,98 @@ struct TextPanel: View {
     }
 }
 
+/// "Add animated sticker" (artifact: the ☆ timeline button).
+struct StickerMenu: View {
+    @ObservedObject var m: EditorModel
+    var full = false
+    var icon = false
+    var body: some View {
+        Menu {
+            ForEach(BTSticker.specs, id: \.kind) { sp in Button(sp.name) { m.addSticker(sp.kind) } }
+        } label: {
+            if icon {
+                Image(systemName: "star").font(.system(size: 14, weight: .medium)).foregroundStyle(BT.text).frame(width: 30, height: 28).contentShape(Rectangle())
+            } else {
+                Label("Add animated sticker", systemImage: "star").font(BT.font(13, .medium)).foregroundStyle(BT.text)
+                    .frame(maxWidth: full ? .infinity : nil).frame(height: 34).padding(.horizontal, 13)
+                    .background(RoundedRectangle(cornerRadius: 8).fill(BT.surface))
+                    .overlay(RoundedRectangle(cornerRadius: 8).stroke(BT.border2))
+                    .contentShape(Rectangle())
+            }
+        }
+        .menuStyle(.button).buttonStyle(.plain).menuIndicator(.hidden)
+        .help("Add animated sticker")
+    }
+}
+
+/// The selected text's settings (artifact: props panel for a text).
 struct TextInspector: View {
     @ObservedObject var m: EditorModel
-    private let textColors = ["#111114", "#FFFFFF", "#FF6F96", "#FFC27A"]
-    private let boxColors = ["#FFFFFF", "#111114", "#FF6F96", "#00000000"]
 
     var body: some View {
         if let id = m.selectedText, let t = m.p.texts.first(where: { $0.id == id }) {
-            VStack(alignment: .leading, spacing: 10) {
-                TextField("Text", text: Binding(get: { t.text }, set: { v in m.updateText(id) { $0.text = v } }), axis: .vertical)
-                    .lineLimit(1...4).btField()
-                HStack(spacing: 6) {
-                    Text("Size").font(BT.font(12)).foregroundStyle(BT.muted).frame(width: 44, alignment: .leading)
-                    ForEach([("Small", 0.8), ("Medium", 1.0), ("Large", 1.3)], id: \.0) { n, v in
-                        Button(n) { m.updateText(id) { $0.size = v } }.buttonStyle(BTButtonStyle(kind: t.size == v ? .primary : .normal, small: true))
+            VStack(alignment: .leading, spacing: 14) {
+                VStack(alignment: .leading, spacing: 6) {
+                    Eyebrow("Text")
+                    TextField("Text", text: Binding(get: { t.text }, set: { v in m.updateText(id) { $0.text = v } }), axis: .vertical)
+                        .lineLimit(2...6).btInput(multiline: true)
+                }
+                VStack(alignment: .leading, spacing: 6) {
+                    Eyebrow("Style")
+                    StyleChips(current: t.style) { pr in
+                        m.updateText(id) { $0.style = pr.style; $0.textColor = pr.color; if let bg = pr.bg { $0.boxColor = bg } }
                     }
                 }
-                swatches("Text", textColors, t.textColor) { c in m.updateText(id) { $0.textColor = c } }
-                swatches("Box", boxColors, t.boxColor) { c in m.updateText(id) { $0.boxColor = c } }
+                BTSliderRow(label: "Size", value: "\(Int(t.px)) px", v: Binding(get: { t.px }, set: { v in m.updateText(id) { $0.size = v.rounded() } }), range: 16...240, step: 1)
+                HStack(spacing: 16) {
+                    BTColorWell(label: "Text color", hex: Binding(get: { t.textColor }, set: { v in m.updateText(id) { $0.textColor = v } }))
+                    if t.style == "box" || t.style == "soft" {
+                        BTColorWell(label: "Box color", hex: Binding(get: { t.boxColor.count > 7 ? "#FFFFFF" : t.boxColor }, set: { v in m.updateText(id) { $0.boxColor = v } }))
+                    }
+                }
                 RotationRow(value: t.rotation) { v in m.updateText(id) { $0.rotation = v } }
-                HStack {
-                    Text("Shows \(btTime(t.start, tenths: true)) – \(btTime(t.end, tenths: true))").font(BT.font(12)).foregroundStyle(BT.muted)
-                    Spacer()
-                    Button("Delete") { m.deleteText(id) }.buttonStyle(BTButtonStyle(kind: .danger, small: true))
-                }
-            }
-        }
-    }
-
-    private func swatches(_ label: String, _ colors: [String], _ current: String, _ pick: @escaping (String) -> Void) -> some View {
-        HStack(spacing: 6) {
-            Text(label).font(BT.font(12)).foregroundStyle(BT.muted).frame(width: 44, alignment: .leading)
-            ForEach(colors, id: \.self) { c in
-                Button { pick(c) } label: {
-                    RoundedRectangle(cornerRadius: 6).fill(c == "#00000000" ? Color.clear : Color(hexString: c))
-                        .frame(width: 26, height: 26)
-                        .overlay(RoundedRectangle(cornerRadius: 6).stroke(current == c ? BT.accent : BT.border2, lineWidth: current == c ? 2 : 1))
-                        .overlay { if c == "#00000000" { Image(systemName: "slash.circle").font(.system(size: 12)).foregroundStyle(BT.muted) } }
-                }
-                .buttonStyle(.plain)
-                .accessibilityLabel("\(label) color \(c)")
+                Text("Drag it on the video to move it. Drag its ends on the timeline to change timing.").font(BT.font(12)).foregroundStyle(BT.muted)
+                Button("Delete") { m.deleteText(id) }.buttonStyle(BTButtonStyle(kind: .danger, full: true))
             }
         }
     }
 }
+
+/// The 5 TikTok text looks (artifact: presetChips / .tstyle): 44×36, purple gradient, "Aa" drawn in each style.
+struct StyleChips: View {
+    let current: String
+    let pick: (BTTextOverlay.Preset) -> Void
+    var body: some View {
+        HStack(spacing: 6) {
+            ForEach(BTTextOverlay.presets, id: \.style) { p in
+                Button { pick(p) } label: {
+                    RoundedRectangle(cornerRadius: 8)
+                        .fill(LinearGradient(colors: [Color(hex: 0x6B5A8E), Color(hex: 0x3D3550)], startPoint: UnitPoint(x: 0.33, y: 0), endPoint: UnitPoint(x: 0.67, y: 1)))
+                        .overlay(sample(p))
+                        .overlay(RoundedRectangle(cornerRadius: 8).strokeBorder(current == p.style ? BT.accent : Color(hex: 0x2E2E38), lineWidth: 1.5))
+                        .frame(width: 44, height: 36)
+                }
+                .buttonStyle(.plain)
+                .help(p.name)
+                .accessibilityLabel("\(p.name) text style")
+                .accessibilityAddTraits(current == p.style ? .isSelected : [])
+            }
+        }
+    }
+
+    @ViewBuilder private func sample(_ p: BTTextOverlay.Preset) -> some View {
+        let base = Text("Aa").font(BTFonts.video(14))
+        switch p.style {
+        case "outline": TikTokText(text: "Aa", size: 14, color: .white, outline: true)
+        case "box": base.foregroundStyle(Color.black).padding(.horizontal, 5).padding(.vertical, 2).background(RoundedRectangle(cornerRadius: 4).fill(Color.white))
+        case "soft": base.foregroundStyle(Color.white).padding(.horizontal, 5).padding(.vertical, 2).background(RoundedRectangle(cornerRadius: 4).fill(Color.white.opacity(0.5)))
+        case "shadow": base.foregroundStyle(Color.white).shadow(color: .black.opacity(0.65), radius: 2, y: 1)
+        default: base.foregroundStyle(Color.white)
+        }
+    }
+}
+
+// MARK: - Frame
 
 /// FRAME: Fill 9:16 / Fit (bars).
 struct FramePanel: View {
@@ -200,28 +430,26 @@ struct FramePanel: View {
         VStack(alignment: .leading, spacing: 12) {
             Eyebrow("Frame")
             HStack(spacing: 8) {
-                Button("Fill 9:16") { m.setFill(true) }.buttonStyle(BTButtonStyle(kind: m.p.fill ? .primary : .normal, full: true))
-                Button("Fit (bars)") { m.setFill(false) }.buttonStyle(BTButtonStyle(kind: m.p.fill ? .normal : .primary, full: true))
+                frameBtn("Fill 9:16", on: m.p.fill) { m.setFill(true) }
+                frameBtn("Fit (bars)", on: !m.p.fill) { m.setFill(false) }
             }
-            Text("Fill crops to TikTok's full screen. Fit shows the whole picture with bars.").font(BT.font(12)).foregroundStyle(BT.muted)
         }
+    }
+    private func frameBtn(_ t: String, on: Bool, _ a: @escaping () -> Void) -> some View {
+        Button(action: a) {
+            Text(t).font(BT.font(13, .medium)).foregroundStyle(on ? BT.accent : BT.text)
+                .frame(maxWidth: .infinity).frame(height: 34)
+                .background(RoundedRectangle(cornerRadius: 8).fill(BT.surface))
+                .overlay(RoundedRectangle(cornerRadius: 8).stroke(on ? BT.accent : BT.border2))
+                .contentShape(Rectangle())
+        }
+        .buttonStyle(.plain)
     }
 }
 
-/// Panels that need the AI engine (speech → transcript) or the sound/copy libraries: next update.
-struct ComingNextPanel: View {
-    let title: String
-    let what: String
-    var body: some View {
-        VStack(alignment: .leading, spacing: 10) {
-            Eyebrow(title)
-            Text(what).font(BT.font(13)).foregroundStyle(BT.muted)
-            Text("Coming in the next update.").font(BT.font(12, .medium)).foregroundStyle(BT.amber)
-        }
-    }
-}
+// MARK: - Clip
 
-/// Right panel (Mac) / Clip sheet (iPhone): CLIP buttons + SPEED.
+/// Right panel (Mac) / Speed sheet (iPhone): CLIP buttons + SPEED.
 struct ClipInspector: View {
     @ObservedObject var m: EditorModel
     static let speeds: [Double] = [0.5, 0.75, 1, 1.1, 1.2, 1.25, 1.3, 1.4, 1.5, 1.75, 2]
@@ -237,26 +465,45 @@ struct ClipInspector: View {
                 Button { m.toggleMute() } label: { Label(t?.muted == true ? "Unmute clip" : "Mute clip", systemImage: t?.muted == true ? "speaker.slash" : "speaker.wave.1") }
                     .buttonStyle(BTButtonStyle(small: true, full: true))
             }
-            HStack(spacing: 6) { Eyebrow("Speed"); Text(EditorModel.speedLabel(t?.speed ?? 1)).font(BT.font(11)).foregroundStyle(BT.muted) }
-            Text("This clip: \(EditorModel.speedLabel(t?.speed ?? 1))").font(BT.font(12)).foregroundStyle(BT.muted)
-            LazyVGrid(columns: [GridItem(.adaptive(minimum: 42), spacing: 4)], spacing: 4) {
-                ForEach(Self.speeds, id: \.self) { v in
-                    Button(EditorModel.speedLabel(v)) { m.setSpeed(v) }
-                        .font(BT.font(11, t?.speed == v ? .semibold : .regular))
-                        .foregroundStyle(t?.speed == v ? BT.onAccent : BT.text)
-                        .frame(height: 26).frame(maxWidth: .infinity)
-                        .background(RoundedRectangle(cornerRadius: 6).fill(t?.speed == v ? BT.accent : BT.chipBg))
-                        .overlay(RoundedRectangle(cornerRadius: 6).stroke(t?.speed == v ? BT.accent : BT.border2))
-                        .buttonStyle(.plain)
+            BTCollapse(title: "Speed", state: EditorModel.speedLabel(t?.speed ?? 1)) {
+                VStack(alignment: .leading, spacing: 12) {
+                    Text("This clip: \(EditorModel.speedLabel(t?.speed ?? 1))").font(BT.font(12)).foregroundStyle(BT.muted)
+                    WrapLayout(spacing: 4) {
+                        ForEach(Self.speeds, id: \.self) { v in
+                            let on = abs((t?.speed ?? 1) - v) < 0.001
+                            Button(EditorModel.speedLabel(v)) { m.setSpeed(v) }
+                                .buttonStyle(.plain)
+                                .font(BT.font(11, on ? .semibold : .regular))
+                                .foregroundStyle(on ? BT.onAccent : BT.text)
+                                .padding(.horizontal, 8).frame(height: 26)
+                                .background(RoundedRectangle(cornerRadius: 6).fill(on ? BT.accent : Color(hex: 0x25252B)))
+                                .overlay(RoundedRectangle(cornerRadius: 6).stroke(on ? BT.accent : BT.border2))
+                        }
+                    }
+                    BTSliderRow(label: "Custom", value: String(format: "%.2fx", t?.speed ?? 1),
+                                v: Binding(get: { t?.speed ?? 1 }, set: { m.setSpeed(($0 * 20).rounded() / 20) }), range: 0.5...2)
+                    Button("Apply this speed to all clips") { m.applySpeedToAll() }.buttonStyle(BTButtonStyle(full: true))
+                    Text("Your voice keeps its normal pitch at any speed.").font(BT.font(12)).foregroundStyle(BT.muted)
                 }
             }
-            HStack { Text("Custom").font(BT.font(13)); Spacer(); Text(String(format: "%.2fx", t?.speed ?? 1)).font(BT.font(13)).foregroundStyle(BT.muted) }
-            Slider(value: Binding(get: { t?.speed ?? 1 }, set: { m.setSpeed(($0 * 20).rounded() / 20) }), in: 0.5...2).tint(BT.accent)
-            Button("Apply this speed to all clips") { m.applySpeedToAll() }.buttonStyle(BTButtonStyle(full: true))
-            Text("Your voice keeps its normal pitch at any speed.").font(BT.font(12)).foregroundStyle(BT.muted)
-            if m.selectedSeg == nil {
-                Text("Click a clip, text, picture or sound to edit it here. Speed and clip tools below work on the clip under the playhead.")
-                    .font(BT.font(12)).foregroundStyle(BT.muted)
+            Text("Click a clip, text, picture or sound to edit it here. Speed and clip tools below work on the clip under the playhead.")
+                .font(BT.font(12)).foregroundStyle(BT.muted).padding(.top, 8)
+        }
+    }
+}
+
+/// The selected sticker: color, size, rotation, delete.
+struct StickerInspector: View {
+    @ObservedObject var m: EditorModel
+    var body: some View {
+        if let id = m.selectedSticker, let s = m.p.stickers.first(where: { $0.id == id }) {
+            VStack(alignment: .leading, spacing: 14) {
+                Text(s.spec.name).font(BT.font(13, .semibold))
+                BTColorWell(label: "Color", hex: Binding(get: { s.color }, set: { v in m.updateSticker(id) { $0.color = v } }))
+                BTSliderRow(label: "Size", value: "\(Int(s.w * 100))%", v: Binding(get: { s.w }, set: { v in m.updateSticker(id) { $0.w = v } }), range: 0.05...0.9)
+                RotationRow(value: s.rotation) { v in m.updateSticker(id) { $0.rotation = v } }
+                Text("Drag it on the video to move it. Drag its ends on the timeline to change timing.").font(BT.font(12)).foregroundStyle(BT.muted)
+                Button("Delete") { m.deleteSticker(id) }.buttonStyle(BTButtonStyle(kind: .danger, full: true))
             }
         }
     }

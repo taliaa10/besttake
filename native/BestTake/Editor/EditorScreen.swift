@@ -1,5 +1,6 @@
 import SwiftUI
 import UniformTypeIdentifiers
+import AVFoundation
 
 enum ClipPick: String, Identifiable { case add, replace; var id: String { rawValue } }
 
@@ -42,7 +43,7 @@ struct EditorScreen: View {
             MacEditor(m: m, close: close, approveExit: approveExit)
             #endif
         }
-        .sheet(isPresented: Binding(get: { m.exporting || m.exportedURL != nil }, set: { if !$0 { m.exportedURL = nil } })) {
+        .btModal(isPresented: Binding(get: { m.exporting || m.exportedURL != nil || m.exportError != nil }, set: { if !$0 { m.exportedURL = nil; m.exportError = nil } }), dismissOnTap: false) {
             ExportSheet(m: m)
         }
         .onDisappear { m.player.pause() }
@@ -76,6 +77,8 @@ struct MacEditor: View {
     @State private var showKeys = false
     @State private var picker: ClipPick?
     @State private var pickingImage = false
+    @State private var hoverPreview = false
+    @State private var keyMonitor: Any?
 
     var body: some View {
         VStack(spacing: 0) {
@@ -97,10 +100,11 @@ struct MacEditor: View {
             timeline
         }
         .background(BT.bg)
-        .background(shortcuts)
-        .sheet(isPresented: $showKeys) { KeysSheet() }
-        .sheet(item: $picker) { k in
-            ClipPickerSheet(title: k == .add ? "Add a clip" : "Replace the clip with…") { c in k == .add ? m.addClip(c) : m.replaceClip(c) }
+        .onAppear { keyMonitor = NSEvent.addLocalMonitorForEvents(matching: .keyDown) { e in handleKey(e) ? nil : e } }
+        .onDisappear { if let keyMonitor { NSEvent.removeMonitor(keyMonitor) } }
+        .btModal(isPresented: $showKeys) { KeysSheet(close: { showKeys = false }) }
+        .btModal(item: $picker) { k in
+            ClipPickerSheet(title: k == .add ? "Add a clip" : "Replace the clip with…", close: { picker = nil }) { c in k == .add ? m.addClip(c) : m.replaceClip(c) }
                 .environmentObject(library)
         }
         .fileImporter(isPresented: $pickingImage, allowedContentTypes: [.image], allowsMultipleSelection: false) { r in
@@ -120,8 +124,8 @@ struct MacEditor: View {
             Text(btTime(m.p.sourceDuration)).font(.system(size: 13, design: .monospaced))
             Text("→").foregroundStyle(BT.muted)
             Text(btTime(m.p.cutDuration)).font(.system(size: 13, design: .monospaced)).foregroundStyle(BT.accent)
-            Toggle("Overlap", isOn: Binding(get: { m.p.overlapAudio }, set: { v in m.edit { $0.overlapAudio = v } }))
-                .toggleStyle(.checkbox).font(BT.font(13)).help("Blend the sound a little across each cut")
+            BTCheck(label: "Overlap", isOn: Binding(get: { m.p.overlapAudio }, set: { v in m.edit { $0.overlapAudio = v } }))
+                .help("Blend the sound a little across each cut")
             Button("Report") { report() }.buttonStyle(.plain).font(BT.font(13)).foregroundStyle(BT.accent).underline()
                 .help("Something cut wrong? Save a report for Claude")
             Spacer()
@@ -186,14 +190,15 @@ struct MacEditor: View {
     @ViewBuilder private var rightPanel: some View {
         VStack(alignment: .leading, spacing: 14) {
             HStack(alignment: .firstTextBaseline, spacing: 8) {
-                Text(m.selectedText != nil ? "Text" : m.selectedImage != nil ? "Picture" : m.selectedSound != nil ? "Sound" : "Clip").font(BT.font(14, .bold))
-                Text(m.selectedText != nil || m.selectedImage != nil || m.selectedSound != nil ? "" : (m.selectedSeg != nil ? "selected clip" : "clip under the playhead")).font(BT.font(12)).foregroundStyle(BT.muted)
+                Text(m.selectedText != nil ? "Text" : m.selectedImage != nil ? "Picture" : m.selectedSticker != nil ? "Sticker" : m.selectedSound != nil ? "Sound" : "Clip").font(BT.font(14, .bold))
+                Text(m.selectedText != nil || m.selectedImage != nil || m.selectedSound != nil || m.selectedSticker != nil ? "" : (m.selectedSeg != nil ? "selected clip" : "clip under the playhead")).font(BT.font(12)).foregroundStyle(BT.muted)
             }
             .padding(.bottom, 10)
             .frame(maxWidth: .infinity, alignment: .leading)
             .overlay(alignment: .bottom) { Rectangle().fill(BT.border).frame(height: 1) }
             if m.selectedText != nil { TextInspector(m: m) }
             else if m.selectedImage != nil { ImageInspector(m: m) }
+            else if m.selectedSticker != nil { StickerInspector(m: m) }
             else if m.selectedSound != nil { SoundInspector(m: m) }
             else { ClipInspector(m: m) }
         }
@@ -201,17 +206,20 @@ struct MacEditor: View {
 
     private var playerBar: some View {
         HStack(spacing: 14) {
-            Button { m.togglePlay() } label: { Image(systemName: m.playing ? "pause.fill" : "play.fill").font(.system(size: 14)) }
-                .buttonStyle(.plain).keyboardShortcut(.space, modifiers: [])
-            Text("\(btTime(m.time, tenths: true)) / \(btTime(m.total, tenths: true))").font(.system(size: 12, design: .monospaced)).foregroundStyle(BT.muted)
-            Toggle("Skip cuts", isOn: Binding(get: { m.skipCuts }, set: { m.setSkipCuts($0) })).toggleStyle(.checkbox).font(BT.font(13))
+            Button { m.togglePlay() } label: { Image(systemName: m.playing ? "pause.fill" : "play.fill").font(.system(size: 13)) }
+                .buttonStyle(.plain).help("Play / pause (Space)")
+            Text("\(btTime(m.time, tenths: true)) / \(btTime(m.total, tenths: true))").font(BT.font(12)).monospacedDigit().foregroundStyle(BT.muted)
+            BTCheck(label: "Skip cuts", isOn: Binding(get: { m.skipCuts }, set: { m.setSkipCuts($0) })).help("Skip cuts on / off (X)")
             HStack(spacing: 4) {
-                Button("−") { previewZoom = max(0.5, previewZoom - 0.25) }.buttonStyle(BTButtonStyle(small: true))
-                Text("\(Int(previewZoom * 100))%").font(BT.font(12)).frame(width: 46, height: 28).background(RoundedRectangle(cornerRadius: 6).stroke(BT.border2))
-                Button("+") { previewZoom = min(2, previewZoom + 0.25) }.buttonStyle(BTButtonStyle(small: true))
+                Button("−") { previewZoom = max(0.5, previewZoom - 0.25) }.buttonStyle(BTButtonStyle(small: true)).help("Zoom the player out (⇧−)")
+                Text("\(Int(previewZoom * 100))%").font(BT.font(12)).frame(width: 46, height: 28)
+                    .background(RoundedRectangle(cornerRadius: 6).fill(BT.surface)).overlay(RoundedRectangle(cornerRadius: 6).stroke(BT.border2))
+                    .onTapGesture { previewZoom = 1 }
+                Button("+") { previewZoom = min(2, previewZoom + 0.25) }.buttonStyle(BTButtonStyle(small: true)).help("Zoom the player in (⇧+)")
             }
             Button { tiktokView.toggle() } label: { Label("TikTok view", systemImage: "iphone") }
                 .buttonStyle(BTButtonStyle(kind: tiktokView ? .primary : .normal, small: true))
+                .help("Preview how the post looks in the TikTok app (not exported)")
         }
     }
 
@@ -219,43 +227,96 @@ struct MacEditor: View {
         VStack(spacing: 0) {
             HStack(spacing: 4) {
                 Eyebrow("Timeline")
-                Text("\(btTime(m.time, tenths: true)) / \(btTime(m.total, tenths: true))").font(BT.font(13, .bold)).frame(minWidth: 112, alignment: .leading).padding(.horizontal, 6)
+                Text("\(btTime(m.time, tenths: true)) / \(btTime(m.total, tenths: true))").font(BT.font(13, .bold)).monospacedDigit().frame(minWidth: 112, alignment: .leading).padding(.horizontal, 6)
                 BTIconButton(systemName: "scissors", help: "Split at playhead") { m.split() }
                 BTIconButton(systemName: "trash", help: "Cut / restore clip (Delete)") { m.toggleCut() }
                 BTIconButton(systemName: "arrow.left.and.right.righttriangle.left.righttriangle.right", help: "Flip clip (mirror)") { m.flip() }
                 BTIconButton(systemName: "textformat", help: "Add text") { m.addText() }
-                BTIconButton(systemName: "photo.badge.plus", help: "Add a clip from any section (Product demo, B-roll…)") { picker = .add }
-                BTIconButton(systemName: "rectangle.2.swap", help: "Replace the selected clip with one from any section") { picker = .replace }
-                BTIconButton(systemName: "star", help: "Add a picture or sticker") { pickingImage = true }
+                BTIconButton(systemName: "photo", help: "Add image") { pickingImage = true }
+                if m.p.kind == .textPost {
+                    BTIconButton(systemName: "plus.rectangle.on.rectangle", help: "Add a clip from any section (Product demo, B-roll…)") { picker = .add }
+                    BTIconButton(systemName: "rectangle.2.swap", help: "Replace the selected clip with one from any section") { picker = .replace }
+                }
+                StickerMenu(m: m, icon: true)
                 Rectangle().fill(BT.border2).frame(width: 1, height: 18).padding(.horizontal, 4)
-                BTIconButton(systemName: "eye", help: "TikTok view", on: tiktokView) { tiktokView.toggle() }
+                BTIconButton(systemName: "eye", help: "Hover preview: point at the timeline to see that moment (O)", on: hoverPreview) { hoverPreview.toggle() }
                 Rectangle().fill(BT.border2).frame(width: 1, height: 18).padding(.horizontal, 4)
                 BTIconButton(systemName: "arrow.uturn.backward", help: "Undo (Cmd+Z)") { m.undo() }
                 BTIconButton(systemName: "arrow.uturn.forward", help: "Redo (Shift+Cmd+Z)") { m.redo() }
                 BTIconButton(systemName: "arrow.clockwise", help: "Re-run AI cut") { m.recut() }
-                BTIconButton(systemName: "keyboard", help: "Keyboard shortcuts") { showKeys = true }
+                BTIconButton(systemName: "keyboard", help: "Keyboard shortcuts (?)") { showKeys = true }
                 Spacer()
                 Text("Zoom").font(BT.font(12)).foregroundStyle(BT.muted)
-                Slider(value: $tlZoom, in: 1...16).tint(BT.accent).frame(width: 140)
+                BTRange(v: $tlZoom, range: 1...16).frame(width: 140)
             }
             .padding(.horizontal, 12).padding(.vertical, 4)
-            TimelineView(m: m, zoom: tlZoom)
+            TimelineView(m: m, zoom: tlZoom, hoverPreview: hoverPreview)
         }
         .frame(height: 236)
         .background(BT.panel)
         .overlay(alignment: .top) { Rectangle().fill(BT.border).frame(height: 1) }
     }
 
-    /// Keyboard shortcuts (artifact: app.js shortcut list).
-    private var shortcuts: some View {
-        Group {
-            Button("") { m.undo() }.keyboardShortcut("z", modifiers: .command)
-            Button("") { m.redo() }.keyboardShortcut("z", modifiers: [.command, .shift])
-            Button("") { m.split() }.keyboardShortcut("s", modifiers: [])
-            Button("") { m.toggleCut() }.keyboardShortcut(.delete, modifiers: [])
-            Button("") { approveExit() }.keyboardShortcut(.return, modifiers: .command)
+    /// Keyboard shortcuts (artifact: SHORTCUTS). Ignored while you type in a field.
+    private func handleKey(_ e: NSEvent) -> Bool {
+        if let r = NSApp.keyWindow?.firstResponder, r is NSText || r is NSTextView { return false }
+        if showKeys { return false }
+        let k = e.charactersIgnoringModifiers?.lowercased() ?? ""
+        let cmd = e.modifierFlags.contains(.command), shift = e.modifierFlags.contains(.shift)
+        switch e.keyCode {
+        case 49: m.togglePlay(); return true                                 // space
+        case 123: m.stepFrame(-1, big: shift); return true                   // ←
+        case 124: m.stepFrame(1, big: shift); return true                    // →
+        case 126: m.jumpEdit(-1); return true                                // ↑
+        case 125: m.jumpEdit(1); return true                                 // ↓
+        case 51, 117:                                                        // delete
+            if let id = m.selectedText { m.deleteText(id) } else if let id = m.selectedImage { m.deleteImage(id) }
+            else if let id = m.selectedSticker { m.deleteSticker(id) } else if let id = m.selectedSound { m.deleteSound(id) } else { m.toggleCut() }
+            return true
+        case 36 where cmd: if shift { approveExit() } else { approveExit() }; return true
+        default: break
         }
-        .opacity(0).frame(width: 0, height: 0)
+        if cmd {
+            switch k {
+            case "z": shift ? m.redo() : m.undo(); return true
+            case "e": m.export(); return true
+            default: return false
+            }
+        }
+        if shift, let n = Int(e.characters ?? "").flatMap({ $0 }) ?? ["!": 1, "@": 2, "#": 3, "$": 4, "%": 5, "^": 6, "&": 7, "*": 8][e.characters ?? ""] {
+            let tabs: [EditorTab] = [.details, .text, .sounds, .captions, .quick, .frame, .transcript, .copy]
+            if n >= 1 && n <= 8 { tab = tabs[n - 1]; return true }
+        }
+        switch k {
+        case "h": m.seek(0)
+        case "s": m.split()
+        case "q": m.splitAndCut(left: true)
+        case "w": m.splitAndCut(left: false)
+        case "f": m.flip()
+        case "m": m.toggleMute()
+        case "[": m.speedStep(-1)
+        case "]": m.speedStep(1)
+        case "t": m.addText(); tab = .text
+        case "i": pickingImage = true
+        case "k": m.addSticker("arrow")
+        case "c": if m.p.kind == .textPost { picker = shift ? .replace : .add } else { Toast.shared.show("Adding clips works on text posts") }
+        case "p": m.quick(.punch, scale: 1.15)
+        case "z": m.quick(.zoom, scale: 1.15)
+        case "u": m.quick(.push, scale: 1.15)
+        case "x": m.setSkipCuts(!m.skipCuts)
+        case "v": tiktokView.toggle()
+        case "o": hoverPreview.toggle()
+        case "=", "+": if shift { previewZoom = min(2, previewZoom + 0.25) } else { tlZoom = min(16, tlZoom * 1.5) }
+        case "-", "_": if shift { previewZoom = max(0.5, previewZoom - 0.25) } else { tlZoom = max(1, tlZoom / 1.5) }
+        case ")": previewZoom = 1
+        case "r" where shift: m.recut()
+        case "?", "/": showKeys = true
+        case "1", "2", "3", "4", "5", "6", "7", "8", "9":
+            let list = Library.starterSounds
+            if let n = Int(k), n <= list.count { m.addSound(list[n - 1]) }
+        default: return false
+        }
+        return true
     }
 
     private func report() {
@@ -266,18 +327,41 @@ struct MacEditor: View {
 }
 
 struct KeysSheet: View {
-    @Environment(\.dismiss) private var dismiss
-    private let rows = [("Space", "Play / pause"), ("S", "Split at the playhead"), ("Delete", "Cut / restore clip"),
-                        ("⌘Z", "Undo"), ("⇧⌘Z", "Redo"), ("⌘↩", "Approve & exit")]
+    var close: () -> Void = {}
+    static let rows: [(String, String, String)] = [
+        ("Play and move", "Space", "Play / pause"), ("Play and move", "← / →", "Back / forward one frame (hold ⇧ for 1 second)"),
+        ("Play and move", "↑ / ↓", "Previous / next edit point (cuts, text, stickers, sounds, effects)"), ("Play and move", "H", "Go to the start"),
+        ("Edit", "S", "Split at the playhead"), ("Edit", "Q", "Split and delete everything to the left"), ("Edit", "W", "Split and delete everything to the right"),
+        ("Edit", "Delete", "Cut / restore the clip, or delete what’s selected"), ("Edit", "F", "Flip (mirror) the clip"), ("Edit", "M", "Mute / unmute the clip"),
+        ("Edit", "[ / ]", "Slower / faster (the clip under the playhead)"), ("Edit", "⌘Z / ⇧⌘Z", "Undo / redo"),
+        ("Add", "T", "Add text"), ("Add", "I", "Add a picture"), ("Add", "K", "Add an animated sticker"), ("Add", "1–9", "Add that starter sound at the playhead"),
+        ("Add", "C", "Add a clip from any section (text posts)"), ("Add", "⇧C", "Replace the selected clip with one from any section (text posts)"),
+        ("Quick actions", "P", "Punch in (medium) on the clip"), ("Quick actions", "Z", "Quick zoom (medium) at the playhead"), ("Quick actions", "U", "Slow push (medium) on the clip"),
+        ("Panels", "⇧1", "Details"), ("Panels", "⇧2", "Text"), ("Panels", "⇧3", "Sounds"), ("Panels", "⇧4", "Captions"), ("Panels", "⇧5", "Quick actions"),
+        ("Panels", "⇧6", "Frame"), ("Panels", "⇧7", "Transcript"), ("Panels", "⇧8", "Copy vault (post text & CTAs)"),
+        ("View", "X", "Skip cuts on / off"), ("View", "V", "TikTok view on / off"), ("View", "O", "Hover preview on / off"),
+        ("View", "= / −", "Zoom the timeline in / out"), ("View", "⇧+ / ⇧−", "Zoom the player in / out"), ("View", "⇧0", "Player back to full view"),
+        ("Post", "⌘↩", "Approve & next"), ("Post", "⇧⌘↩", "Approve & exit (back to your videos)"), ("Post", "⌘E", "Export"), ("Post", "⇧R", "Re-run the AI cut"),
+        ("Help", "?", "Show these shortcuts"),
+    ]
     var body: some View {
-        VStack(alignment: .leading, spacing: 10) {
-            Text("Keyboard shortcuts").font(BT.font(16, .bold))
-            ForEach(rows, id: \.0) { k, v in
-                HStack { Text(k).font(.system(size: 13, design: .monospaced)).frame(width: 70, alignment: .leading); Text(v).font(BT.font(13)) }
+        BTModalCard(width: 520) {
+            BTModalTitle("Keyboard shortcuts")
+            ScrollView {
+                VStack(alignment: .leading, spacing: 6) {
+                    ForEach(Array(Self.rows.enumerated()), id: \.offset) { i, r in
+                        if i == 0 || Self.rows[i - 1].0 != r.0 { Eyebrow(r.0).padding(.top, i == 0 ? 0 : 10) }
+                        HStack(alignment: .firstTextBaseline) {
+                            Text(r.1).font(BT.font(12, .semibold)).padding(.horizontal, 6).padding(.vertical, 2)
+                                .background(RoundedRectangle(cornerRadius: 5).fill(BT.surface2)).frame(width: 92, alignment: .leading)
+                            Text(r.2).font(BT.font(13))
+                        }
+                    }
+                }
             }
-            HStack { Spacer(); Button("Done") { dismiss() }.buttonStyle(BTButtonStyle(kind: .primary)) }
+            .frame(maxHeight: 520)
+            BTModalActions { Button("Done") { close() }.buttonStyle(BTButtonStyle(kind: .primary)) }
         }
-        .padding(20).frame(width: 340).background(BT.panel).foregroundStyle(BT.text)
     }
 }
 
@@ -343,8 +427,8 @@ struct PhoneEditor: View {
             tools
         }
         .background(BT.bg)
-        .sheet(item: $picker) { k in
-            ClipPickerSheet(title: k == .add ? "Add a clip" : "Replace the clip with…") { c in k == .add ? m.addClip(c) : m.replaceClip(c) }
+        .btModal(item: $picker) { k in
+            ClipPickerSheet(title: k == .add ? "Add a clip" : "Replace the clip with…", close: { picker = nil }) { c in k == .add ? m.addClip(c) : m.replaceClip(c) }
                 .environmentObject(library)
         }
         .fileImporter(isPresented: $pickingImage, allowedContentTypes: [.image], allowsMultipleSelection: false) { r in
@@ -381,13 +465,16 @@ struct PhoneEditor: View {
                 tool("Add text", "textformat") { m.addText(); sheet = .text }
                 tool("Edit text", "pencil") { if m.selectedText == nil { m.selectedText = m.p.texts.first?.id }; sheet = .text }
                 tool("Image", "photo") { pickingImage = true }
+                tool("Sticker", "star") { sheet = .text }
                 tool("Sounds", "music.note") { sheet = .sounds }
                 tool("Captions", "captions.bubble") { sheet = .captions }
                 tool("Quick", "bolt") { sheet = .quick }
                 tool("Frame", "rectangle.portrait") { sheet = .frame }
                 tool("Transcript", "text.alignleft") { sheet = .transcript }
-                tool("Add clip", "photo.badge.plus") { picker = .add }
-                tool("Replace", "rectangle.2.swap") { picker = .replace }
+                if m.p.kind == .textPost {
+                    tool("Add clip", "plus.rectangle.on.rectangle") { picker = .add }
+                    tool("Replace", "rectangle.2.swap") { picker = .replace }
+                }
                 tool("Re-cut", "arrow.clockwise") { m.recut() }
                 tool("Copy", "doc.on.doc") { sheet = .copy }
                 tool("Details", "bag") { sheet = .details }
@@ -415,7 +502,7 @@ struct PhoneEditor: View {
         switch s {
         case .details: DetailsPanel(m: m)
         case .speed: ClipInspector(m: m)
-        case .text: TextPanel(m: m)
+        case .text: TextPanel(m: m, showInspector: true)
         case .frame: FramePanel(m: m)
         case .image: ImageInspector(m: m)
         case .sounds: SoundsPanel(m: m)
@@ -433,34 +520,84 @@ struct PhoneEditor: View {
 
 struct ExportSheet: View {
     @ObservedObject var m: EditorModel
-    @Environment(\.dismiss) private var dismiss
     @Environment(\.openURL) private var openURL
+    @State private var inspect: [String]?
+    @State private var sizeLine = ""
+
     var body: some View {
-        VStack(alignment: .leading, spacing: 14) {
-            Text(m.exportedURL == nil ? "Exporting" : "Exported").font(BT.font(18, .bold))
+        BTModalCard {
+            BTModalTitle(title)
+            Text(label).font(BT.font(14)).foregroundStyle(BT.muted).fixedSize(horizontal: false, vertical: true)
+            BTBar(value: m.exportedURL != nil ? 1 : m.exportProgress)
+            if let inspect {
+                VStack(alignment: .leading, spacing: 4) { ForEach(inspect, id: \.self) { Text($0).font(.system(size: 11.5, design: .monospaced)).foregroundStyle(Color(hex: 0xC9C9D3)) } }
+                    .padding(10).frame(maxWidth: .infinity, alignment: .leading)
+                    .background(RoundedRectangle(cornerRadius: 8).fill(Color(hex: 0x0D0D10)))
+                    .overlay(RoundedRectangle(cornerRadius: 8).stroke(BT.border))
+            }
             if let url = m.exportedURL {
-                Text("Saved to \(url.deletingLastPathComponent().deletingLastPathComponent().deletingLastPathComponent().lastPathComponent) › \(url.deletingLastPathComponent().deletingLastPathComponent().lastPathComponent) › Approved")
-                    .font(BT.font(13)).foregroundStyle(BT.muted)
-                HStack {
+                // .ex-actions
+                HStack(spacing: 8) {
                     #if os(macOS)
-                    Button("Show in Finder") { NSWorkspace.shared.activateFileViewerSelecting([url]) }.buttonStyle(BTButtonStyle())
+                    Button("Show in Finder") { NSWorkspace.shared.activateFileViewerSelecting([url]) }.buttonStyle(BTButtonStyle(kind: .primary))
                     #else
                     ShareLink(item: url) { Text("Save MP4") }.buttonStyle(BTButtonStyle(kind: .primary))
                     #endif
-                    Button("Open TikTok drafts") { openURL(URL(string: "https://www.tiktok.com/tiktokstudio/content?tab=draft")!) }.buttonStyle(BTButtonStyle())
-                    Spacer()
-                    Button("Done") { m.exportedURL = nil; dismiss() }.buttonStyle(BTButtonStyle())
+                    Button("Quality inspector") { if inspect == nil { Task { inspect = await QualityInspector.lines(url) } } else { inspect = nil } }.buttonStyle(BTButtonStyle())
+                    Button("Done") { m.exportedURL = nil; inspect = nil }.buttonStyle(BTButtonStyle())
                 }
+            } else if m.exportError != nil {
+                BTModalActions { Button("Close") { m.exportError = nil }.buttonStyle(BTButtonStyle()) }
             } else {
-                Text("Making your 9:16 MP4…").font(BT.font(13)).foregroundStyle(BT.muted)
-                ProgressView(value: m.exportProgress).tint(BT.accent)
+                BTModalActions { Button("Cancel") { m.cancelExport() }.buttonStyle(BTButtonStyle()) }
             }
         }
-        .padding(22)
-        .frame(minWidth: isPhone ? nil : 420)
-        .background(BT.panel)
-        .foregroundStyle(BT.text)
-        .presentationDetents([.medium])
-        .interactiveDismissDisabled(m.exporting)
+        .task(id: m.exportedURL) {
+            guard let url = m.exportedURL else { sizeLine = ""; return }
+            let lines = await QualityInspector.lines(url)
+            let bytes = (try? FileManager.default.attributesOfItem(atPath: url.path)[.size] as? Int) ?? 0
+            let video = lines.first { $0.hasPrefix("Video") }?.replacingOccurrences(of: "Video     ", with: "") ?? ""
+            let parts = video.components(separatedBy: " · ")
+            sizeLine = ([url.lastPathComponent] + parts.dropFirst().prefix(2).map { $0.replacingOccurrences(of: " × ", with: "×").replacingOccurrences(of: ".00 fps", with: " fps") } + [String(format: "%.1f MB", Double(bytes) / 1_000_000)]).joined(separator: " · ")
+        }
     }
+
+    private var title: String {
+        if m.exportError != nil { return "Export failed" }
+        guard let url = m.exportedURL else { return "Exporting" }
+        let brandDir = url.deletingLastPathComponent().deletingLastPathComponent()
+        return "Saved to \(brandDir.lastPathComponent) › Approved"
+    }
+
+    private var label: String {
+        if let e = m.exportError { return e }
+        if m.exportedURL != nil { return sizeLine.isEmpty ? "Saved." : sizeLine }
+        return m.exportLabel
+    }
+}
+
+/// Quality inspector (artifact: Inspector): what's actually in the exported file.
+enum QualityInspector {
+    static func lines(_ url: URL) async -> [String] {
+        let a = AVURLAsset(url: url)
+        var out: [String] = []
+        let bytes = (try? FileManager.default.attributesOfItem(atPath: url.path)[.size] as? Int) ?? 0
+        let dur = (try? await a.load(.duration)).map(CMTimeGetSeconds) ?? 0
+        out.append(String(format: "File      %.1f MB · %.1fs", Double(bytes) / 1_048_576, dur))
+        if let v = try? await a.loadTracks(withMediaType: .video).first {
+            let size = (try? await v.load(.naturalSize)) ?? .zero
+            let fps = (try? await v.load(.nominalFrameRate)) ?? 0
+            let rate = (try? await v.load(.estimatedDataRate)) ?? 0
+            let fmt = (try? await v.load(.formatDescriptions))?.first.map { CMFormatDescriptionGetMediaSubType($0) }
+            let codec = fmt.map { t in String(bytes: [UInt8(t >> 24 & 255), UInt8(t >> 16 & 255), UInt8(t >> 8 & 255), UInt8(t & 255)], encoding: .ascii) ?? "?" } ?? "?"
+            out.append(String(format: "Video     %@ · %d × %d · %.2f fps · %.1f Mbps", codec, Int(size.width), Int(size.height), fps, Double(rate) / 1_000_000))
+        }
+        if let au = try? await a.loadTracks(withMediaType: .audio).first {
+            let rate = (try? await au.load(.estimatedDataRate)) ?? 0
+            out.append(String(format: "Audio     AAC · %d kbps", Int(rate / 1000)))
+        } else { out.append("Audio     none") }
+        out.append(size9x16(out) ? "Shape     9:16 ✓ (TikTok full screen)" : "Shape     not 9:16")
+        return out
+    }
+    private static func size9x16(_ l: [String]) -> Bool { l.contains { $0.contains("1080 × 1920") || $0.contains("2160 × 3840") || $0.contains("720 × 1280") } }
 }

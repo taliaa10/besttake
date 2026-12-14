@@ -76,10 +76,8 @@ struct BTRootView: View {
             }
         }
         .foregroundStyle(BT.text)
+        .overlay { ModalLayer() }
         .btToasts()
-        .sheet(isPresented: $showSettings) {
-            ProductsSettingsView().environmentObject(library)
-        }
     }
 
     /// .topbar: logo + BestTake, then Demo editor and Products & settings.
@@ -92,7 +90,7 @@ struct BTRootView: View {
                 if isPhone { Image(systemName: "play.rectangle") } else { Label("Demo editor", systemImage: "play.rectangle") }
             }
             .buttonStyle(BTButtonStyle())
-            Button { showSettings = true } label: { Label("Products & settings", systemImage: "bag") }
+            Button { Modals.shared.showProducts() } label: { Label("Products & settings", systemImage: "bag") }
                 .buttonStyle(BTButtonStyle())
         }
         .padding(.horizontal, isPhone ? 10 : 16)

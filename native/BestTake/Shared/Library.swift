@@ -229,7 +229,13 @@ final class Library: ObservableObject {
 
     /// Demo editor: a 9-second Before → Reveal → B-roll post to try anything on (artifact: Demo editor).
     func demoProject() -> UUID? {
-        if let d = projects.first(where: { $0.isDemo }) { return d.id }
+        if var d = projects.first(where: { $0.isDemo }) {
+            // older demos: bring them up to the artifact's demo (clip names, text looks)
+            if d.segments.count == 3 && d.segments.contains(where: { $0.text == nil }) {
+                Library.fillDemo(&d); save(d)
+            }
+            return d.id
+        }
         guard let src = Bundle.main.url(forResource: "demo", withExtension: "mp4") else { return nil }
         var p = BTProject(name: "Demo (try anything)", sourceFile: "source.mp4")
         p.isDemo = true
@@ -239,12 +245,17 @@ final class Library: ObservableObject {
             try FileManager.default.copyItem(at: src, to: videoURL(p))
         } catch { return nil }
         p.sourceDuration = Library.duration(of: videoURL(p))
-        let third = p.sourceDuration / 3
-        p.segments = (0..<3).map { BTSegment(start: Double($0) * third, end: Double($0 + 1) * third) }
-        p.texts = [BTTextOverlay(text: "POV: testing on my phone", start: 0, end: third * 1.2),
-                   BTTextOverlay(text: "it actually works", start: third * 1.2, end: p.sourceDuration)]
+        Library.fillDemo(&p)
         save(p)
         return p.id
+    }
+
+    /// The artifact's demo: three clips (Before · Reveal · B-roll) and two texts.
+    static func fillDemo(_ p: inout BTProject) {
+        let third = p.sourceDuration / 3
+        p.segments = (0..<3).map { BTSegment(start: Double($0) * third, end: Double($0 + 1) * third, text: ["Before · demo clip", "Reveal · demo clip", "B-roll · demo clip"][$0]) }
+        p.texts = [BTTextOverlay(text: "POV: testing on my phone", start: 0, end: third, y: 0.28, size: 60, textColor: "#000000", boxColor: "#FFFFFF", style: "box"),
+                   BTTextOverlay(text: "it actually works", start: third, end: p.sourceDuration, y: 0.28, size: 60, textColor: "#FFFFFF", boxColor: "#FFFFFF", style: "outline")]
     }
 
     // MARK: AI cut queue (one video at a time, like the artifact's batch queue)

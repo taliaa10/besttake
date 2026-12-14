@@ -1,8 +1,10 @@
 import SwiftUI
 import UniformTypeIdentifiers
 
-/// TRANSCRIPT: every line you said. Click a line to jump there, its ✕ to cut or restore it,
-/// double-click a word to fix it (artifact: #txPanel).
+// MARK: - Transcript
+
+/// TRANSCRIPT (artifact: renderTranscript): every stretch of the video as a card. Click to jump there,
+/// Cut / Restore, double-click a word to fix it. The line playing now gets a blue bar on the left.
 struct TranscriptPanel: View {
     @ObservedObject var m: EditorModel
     @State private var editing: Int?
@@ -13,78 +15,95 @@ struct TranscriptPanel: View {
     private var lines: [Line] {
         m.p.segments.filter { $0.source == nil }.map { s in
             Line(id: s.id, seg: s, words: m.p.words.enumerated().filter { $0.element.mid >= s.start && $0.element.mid < s.end }.map { ($0.offset, $0.element) })
-        }.filter { !$0.words.isEmpty }
+        }.filter { !($0.words.isEmpty && $0.seg.keep && $0.seg.duration < 0.3) }
+    }
+
+    private func reasonLabel(_ s: BTSegment) -> String {
+        if s.keep { return s.reason != nil && s.reason != "keep" ? "Restored" : "Keep" }
+        return ["retake": "Retake", "filler": "Filler", "silence": "Dead air", "manual": "Cut by you"][s.reason ?? ""] ?? "Cut"
     }
 
     var body: some View {
-        VStack(alignment: .leading, spacing: 8) {
+        let now = m.target?.id
+        VStack(alignment: .leading, spacing: 12) {
             Eyebrow("Transcript")
-            if m.p.words.isEmpty {
-                Text(m.p.kind == .textPost ? "Text posts have no transcript." : "No transcript yet. Run the AI cut (↻ in the timeline) to get one.")
-                    .font(BT.font(12)).foregroundStyle(BT.muted)
+            Text("Click a line to jump there. Use the button to cut it or bring it back.").font(BT.font(12)).foregroundStyle(BT.muted)
+            if m.p.kind == .textPost && m.p.words.isEmpty {
+                Text("Text posts have no transcript.").font(BT.font(12)).foregroundStyle(BT.muted)
             }
-            ForEach(lines) { line in
-                HStack(alignment: .top, spacing: 8) {
-                    WrapLayout(spacing: 4) {
-                        ForEach(line.words, id: \.0) { idx, w in
-                            if editing == idx {
-                                TextField("", text: $draft).font(BT.font(13)).frame(width: 90).btField()
-                                    .onSubmit { m.fixWord(at: idx, to: draft); editing = nil }
+            VStack(spacing: 8) {
+                ForEach(lines) { line in
+                    let cut = !line.seg.keep
+                    HStack(alignment: .top, spacing: 8) {
+                        VStack(alignment: .leading, spacing: 2) {
+                            Text("\(reasonLabel(line.seg).uppercased()) · \(btTime(line.seg.start, tenths: true))")
+                                .font(BT.font(10, .semibold)).tracking(0.6).foregroundStyle(cut ? Color(hex: 0x7C7C88) : BT.accent)
+                            if line.words.isEmpty {
+                                Text("[\(String(format: "%.1f", line.seg.duration))s \(line.seg.keep ? "no speech" : "silence")]")
+                                    .font(BT.font(13)).foregroundStyle(cut ? Color(hex: 0x7C7C88) : BT.text).strikethrough(cut)
                             } else {
-                                Text(w.auto ? "[um]" : w.w).font(BT.font(13))
-                                    .foregroundStyle(w.auto ? BT.dim : (line.seg.keep ? BT.text : BT.dim))
-                                    .strikethrough(!line.seg.keep)
-                                    .onTapGesture(count: 2) { if !w.auto { draft = w.w; editing = idx } }
+                                WrapLayout(spacing: 4) {
+                                    ForEach(line.words, id: \.0) { idx, w in
+                                        if editing == idx {
+                                            TextField("", text: $draft).font(BT.font(13)).frame(width: 90)
+                                                .padding(.horizontal, 2)
+                                                .background(RoundedRectangle(cornerRadius: 3).fill(Color(hex: 0x33333B)))
+                                                .overlay(RoundedRectangle(cornerRadius: 3).stroke(BT.accent))
+                                                .onSubmit { m.fixWord(at: idx, to: draft); editing = nil }
+                                        } else {
+                                            Text(w.auto ? "[um]" : w.w).font(BT.font(13)).italic(w.auto)
+                                                .foregroundStyle(w.auto || cut ? Color(hex: 0x7C7C88) : BT.text)
+                                                .strikethrough(cut)
+                                                .help("Double-click to fix this word")
+                                                .onTapGesture(count: 2) { if !w.auto { draft = w.w; editing = idx } }
+                                        }
+                                    }
+                                }
                             }
                         }
+                        .frame(maxWidth: .infinity, alignment: .leading)
+                        Button(line.seg.keep ? "Cut" : "Restore") { m.selectedSeg = line.id; m.toggleCut() }
+                            .buttonStyle(.plain).font(BT.font(11)).foregroundStyle(BT.muted)
+                            .padding(.horizontal, 8).frame(height: 24)
+                            .overlay(RoundedRectangle(cornerRadius: 6).stroke(BT.border2))
                     }
-                    .frame(maxWidth: .infinity, alignment: .leading)
-                    Button { m.selectedSeg = line.id; m.toggleCut() } label: {
-                        Image(systemName: line.seg.keep ? "xmark" : "arrow.uturn.backward").font(.system(size: 10, weight: .semibold)).foregroundStyle(BT.muted)
-                            .frame(width: 22, height: 22)
+                    .padding(.horizontal, 10).padding(.vertical, 8)
+                    .background(RoundedRectangle(cornerRadius: 8).fill(cut ? Color.clear : BT.surface))
+                    .overlay(alignment: .leading) { if now == line.id { UnevenRoundedRectangle(topLeadingRadius: 8, bottomLeadingRadius: 8).fill(BT.blue).frame(width: 3) } }
+                    .overlay(RoundedRectangle(cornerRadius: 8).stroke(m.selectedSeg == line.id ? BT.accent : Color.clear))
+                    .contentShape(Rectangle())
+                    .onTapGesture {
+                        m.selectNone(); m.selectedSeg = line.id
+                        if let t = m.starts()[line.id] { m.seek(t + 0.001) } else { m.setSkipCuts(false) }
                     }
-                    .buttonStyle(.plain).help(line.seg.keep ? "Cut this line" : "Restore this line")
                 }
-                .padding(.horizontal, 10).padding(.vertical, 8)
-                .background(RoundedRectangle(cornerRadius: 8).fill(line.seg.keep ? BT.surface : Color.clear))
-                .overlay(RoundedRectangle(cornerRadius: 8).strokeBorder(line.seg.keep ? (m.target?.id == line.id ? BT.accent : Color.clear) : BT.border2, style: StrokeStyle(lineWidth: 1, dash: line.seg.keep ? [] : [4, 3])))
-                .contentShape(Rectangle())
-                .onTapGesture { if let t = m.starts()[line.id] { m.seek(t + 0.01) } else { m.setSkipCuts(false) } }
-            }
-            if !m.p.words.isEmpty {
-                Text("Double-click a word to fix a typo. Cut lines show crossed out.").font(BT.font(12)).foregroundStyle(BT.muted)
             }
         }
     }
 }
 
+// MARK: - Captions
+
 /// CAPTIONS (artifact: #capDetails).
 struct CaptionsPanel: View {
     @ObservedObject var m: EditorModel
-    private let colors = ["#FFFFFF", "#111114", "#FF6F96", "#FFC27A", "#7FE0B5"]
 
     var body: some View {
         let c = m.p.captions
-        VStack(alignment: .leading, spacing: 12) {
-            HStack { Eyebrow("Captions"); Text(c.enabled ? "On" : "Off").font(BT.font(12)).foregroundStyle(BT.muted) }
-            Toggle("Show captions", isOn: bind(\.enabled)).font(BT.font(13)).tint(BT.accent)
-            slider("Words per caption", "\(c.words)", Binding(get: { Double(c.words) }, set: { v in m.edit { $0.captions.words = Int(v) } }), 1...6, 1)
-            slider("Size", "\(Int(c.size))", bindD(\.size), 36...120, 1)
-            slider("Position", "\(Int(c.y * 100))%", bindD(\.y), 0.1...0.92, 0.01)
-            HStack {
-                Toggle("ALL CAPS", isOn: bind(\.upper)).font(BT.font(13)).tint(BT.accent)
-                Spacer()
-                Text("Color").font(BT.font(13))
-                ForEach(colors, id: \.self) { col in
-                    Button { m.edit { $0.captions.color = col } } label: {
-                        Circle().fill(Color(hexString: col)).frame(width: 20, height: 20)
-                            .overlay(Circle().stroke(c.color == col ? BT.accent : BT.border2, lineWidth: c.color == col ? 2 : 1))
-                    }
-                    .buttonStyle(.plain).accessibilityLabel("Caption color \(col)")
+        BTCollapse(title: "Captions", state: c.enabled ? "On" : "Off", stateColor: c.enabled ? BT.accent : BT.dim) {
+            VStack(alignment: .leading, spacing: 14) {
+                BTCheck(label: "Show captions", isOn: bind(\.enabled))
+                BTSliderRow(label: "Words per caption", value: "\(c.words)", v: Binding(get: { Double(c.words) }, set: { v in m.edit { $0.captions.words = Int(v.rounded()) } }), range: 1...6, step: 1)
+                BTSliderRow(label: "Size", value: "\(Int(c.size))", v: bindD(\.size), range: 36...120, step: 1)
+                BTSliderRow(label: "Position", value: "\(Int((c.y * 100).rounded()))%", v: bindD(\.y), range: 0.1...0.92, step: 0.01)
+                HStack {
+                    BTCheck(label: "ALL CAPS", isOn: bind(\.upper))
+                    Spacer()
+                    BTColorWell(label: "Color", hex: Binding(get: { c.color }, set: { v in m.edit { $0.captions.color = v } }))
                 }
+                Text(m.p.words.isEmpty ? "Captions come from the transcript. Run the AI cut first." : "Typo in a caption? Double-click the word in the transcript, type, press Enter.")
+                    .font(BT.font(12)).foregroundStyle(BT.muted)
             }
-            Text(m.p.words.isEmpty ? "Captions come from the transcript. Run the AI cut first." : "Typo in a caption? Double-click the word in the transcript, type, press Enter.")
-                .font(BT.font(12)).foregroundStyle(BT.muted)
         }
     }
 
@@ -94,15 +113,11 @@ struct CaptionsPanel: View {
     private func bindD(_ kp: WritableKeyPath<BTCaptions, Double>) -> Binding<Double> {
         Binding(get: { m.p.captions[keyPath: kp] }, set: { v in m.edit { $0.captions[keyPath: kp] = v } })
     }
-    private func slider(_ label: String, _ value: String, _ b: Binding<Double>, _ r: ClosedRange<Double>, _ step: Double) -> some View {
-        VStack(alignment: .leading, spacing: 4) {
-            HStack { Text(label).font(BT.font(13)); Spacer(); Text(value).font(BT.font(12)).foregroundStyle(BT.muted) }
-            Slider(value: b, in: r, step: step).tint(BT.accent)
-        }
-    }
 }
 
-/// QUICK ACTIONS: punch in · quick zoom · slow push (artifact: #quick).
+// MARK: - Quick actions
+
+/// QUICK ACTIONS: punch in · quick zoom · slow push (artifact: .qcard).
 struct QuickPanel: View {
     @ObservedObject var m: EditorModel
     @State private var zoomOut = false
@@ -110,101 +125,146 @@ struct QuickPanel: View {
 
     var body: some View {
         let fx = m.target.map { t in m.p.effects.filter { $0.segmentID == t.id } } ?? []
-        VStack(alignment: .leading, spacing: 12) {
-            Eyebrow("Quick actions")
-            Text(m.target == nil ? "Pick a clip" : (m.selectedSeg != nil ? "Selected clip" : "Clip under the playhead")).font(BT.font(12)).foregroundStyle(BT.muted)
-            card("Punch in", "Crop in on a spot for the whole clip", kind: .punch, dir: nil, on: fx.contains { $0.kind == .punch })
-            card("Quick zoom", "Snap zoom at the playhead", kind: .zoom, dir: $zoomOut, on: fx.contains { $0.kind == .zoom })
-            card("Slow push", "Gradual zoom in or out across the clip", kind: .push, dir: $pushOut, on: fx.contains { $0.kind == .push })
+        BTCollapse(title: "Quick actions") {
+            VStack(alignment: .leading, spacing: 8) {
+                Text(clipLine).font(BT.font(12)).foregroundStyle(BT.muted).lineLimit(1)
+                card("Punch in", "Crop in on a spot for the whole clip", kind: .punch, dir: nil, fx: fx)
+                card("Quick zoom", "Snap zoom at the playhead", kind: .zoom, dir: $zoomOut, fx: fx)
+                card("Slow push", "Gradual zoom in or out across the clip", kind: .push, dir: $pushOut, fx: fx)
+            }
         }
     }
 
-    private func card(_ title: String, _ desc: String, kind: BTEffect.Kind, dir: Binding<Bool>?, on: Bool) -> some View {
-        VStack(alignment: .leading, spacing: 8) {
+    private var clipLine: String {
+        guard let t = m.target else { return "Pick a clip" }
+        let at = btTime(m.starts()[t.id] ?? 0, tenths: true)
+        return "Clip at \(at)" + ((t.text ?? "").isEmpty ? "" : " · \"\(t.text!)\"")
+    }
+
+    private func card(_ title: String, _ desc: String, kind: BTEffect.Kind, dir: Binding<Bool>?, fx: [BTEffect]) -> some View {
+        let on = fx.first { $0.kind == kind }
+        return VStack(alignment: .leading, spacing: 6) {
             HStack(spacing: 8) {
                 Text(title).font(BT.font(13, .semibold))
                 if let dir {
                     HStack(spacing: 2) {
                         ForEach([("In", false), ("Out", true)], id: \.0) { n, v in
-                            Button(n) { dir.wrappedValue = v }.buttonStyle(.plain).font(BT.font(11, .medium))
-                                .foregroundStyle(dir.wrappedValue == v ? BT.onAccent : BT.muted)
-                                .padding(.horizontal, 7).padding(.vertical, 2)
-                                .background(Capsule().fill(dir.wrappedValue == v ? BT.accent : Color.clear))
+                            Button(n) { dir.wrappedValue = v }.buttonStyle(.plain).font(BT.font(11, .semibold))
+                                .foregroundStyle(dir.wrappedValue == v ? BT.onAccent : BT.text)
+                                .padding(.horizontal, 6).frame(height: 20)
+                                .background(RoundedRectangle(cornerRadius: 5).fill(dir.wrappedValue == v ? Color(hex: 0xECECF1) : Color.clear))
                         }
                     }
+                    .padding(1)
+                    .background(RoundedRectangle(cornerRadius: 6).fill(Color(hex: 0x15151A)))
+                    .overlay(RoundedRectangle(cornerRadius: 6).stroke(BT.border2))
                 }
                 Spacer()
-                if on { Button("Reset") { m.resetQuick(kind) }.buttonStyle(.plain).font(BT.font(12)).foregroundStyle(BT.accent) }
+                if on != nil { Button("Reset") { m.resetQuick(kind) }.buttonStyle(.plain).font(BT.font(12)).foregroundStyle(BT.muted).underline() }
             }
-            Text(desc).font(BT.font(12)).foregroundStyle(BT.muted)
-            HStack(spacing: 6) {
+            Text(desc).font(BT.font(11.5)).foregroundStyle(BT.muted)
+            HStack(spacing: 4) {
                 ForEach(EditorModel.quickSizes, id: \.0) { n, v in
-                    Button(n) { m.quick(kind, scale: v, zoomOut: dir?.wrappedValue ?? false) }.buttonStyle(BTButtonStyle(small: true, full: true))
+                    let sel = on.map { abs($0.scale - v) < 0.001 } ?? false
+                    Button(n) { m.quick(kind, scale: v, zoomOut: dir?.wrappedValue ?? false) }
+                        .buttonStyle(.plain).font(BT.font(12, sel ? .semibold : .regular))
+                        .foregroundStyle(sel ? BT.onAccent : BT.text)
+                        .frame(maxWidth: .infinity).frame(height: 26)
+                        .background(RoundedRectangle(cornerRadius: 6).fill(sel ? BT.accent : Color(hex: 0x25252B)))
+                        .overlay(RoundedRectangle(cornerRadius: 6).stroke(sel ? BT.accent : BT.border2))
                 }
             }
         }
-        .padding(12)
-        .background(RoundedRectangle(cornerRadius: 10).fill(BT.surface))
-        .overlay(RoundedRectangle(cornerRadius: 10).stroke(on ? BT.accent.opacity(0.6) : BT.border))
+        .padding(.horizontal, 10).padding(.vertical, 8)
+        .background(RoundedRectangle(cornerRadius: 10).fill(on != nil ? Color(hex: 0x2A1720) : BT.surface))
+        .overlay(RoundedRectangle(cornerRadius: 10).stroke(on != nil ? BT.accent : BT.border2))
     }
 }
 
-/// SOUNDS: Favorites · My sounds · Starter pack, and the selected sound's settings (artifact: sounds.js).
+// MARK: - Sounds
+
+/// SOUNDS (artifact: sounds.js): search, Import, Favorites · My sounds · Starter pack, numbered rows, drop zone.
 struct SoundsPanel: View {
     @ObservedObject var m: EditorModel
     @EnvironmentObject var library: Library
     @State private var tab = 2
+    @State private var q = ""
     @State private var importing = false
+    @State private var dropping = false
 
     private var list: [BTSoundItem] {
+        let base: [BTSoundItem]
         switch tab {
-        case 0: return library.settings.favoriteSounds.compactMap { library.soundItem($0) }
-        case 1: return library.settings.sounds
-        default: return Library.starterSounds
+        case 0: base = library.settings.favoriteSounds.compactMap { library.soundItem($0) }
+        case 1: base = library.settings.sounds
+        default: base = Library.starterSounds
         }
+        let t = q.trimmingCharacters(in: .whitespaces).lowercased()
+        if t.isEmpty { return base }
+        return (Library.starterSounds + library.settings.sounds).filter { $0.name.lowercased().contains(t) }
     }
 
     var body: some View {
-        VStack(alignment: .leading, spacing: 12) {
-            Eyebrow("Sounds")
-            if m.selectedSound != nil { SoundInspector(m: m) }
-            HStack(spacing: 2) {
-                ForEach(Array(["Favorites", "My sounds", "Starter pack"].enumerated()), id: \.offset) { i, n in
-                    Button(n) { tab = i }.buttonStyle(.plain).font(BT.font(12, .semibold))
-                        .foregroundStyle(tab == i ? Color.white : Color(hex: 0xA7A7B3))
-                        .padding(.horizontal, 8).padding(.vertical, 5).frame(maxWidth: .infinity)
-                        .background(RoundedRectangle(cornerRadius: 6).fill(tab == i ? BT.tabOn : Color.clear))
-                }
-            }
-            .padding(3).background(RoundedRectangle(cornerRadius: 8).fill(BT.tabsBg))
-            if list.isEmpty {
-                Text(tab == 0 ? "Star a sound to keep it here." : "Import your own sound effects (mp3, wav, m4a).").font(BT.font(12)).foregroundStyle(BT.muted)
-            }
-            ForEach(list) { s in
+        BTCollapse(title: "Sounds") {
+            VStack(alignment: .leading, spacing: 10) {
+                if m.selectedSound != nil && isPhone { SoundInspector(m: m) }
                 HStack(spacing: 8) {
-                    Button { m.preview(s) } label: { Image(systemName: "play.fill").font(.system(size: 11)).frame(width: 26, height: 26).background(Circle().fill(BT.surface2)) }
-                        .buttonStyle(.plain).accessibilityLabel("Preview \(s.name)")
-                    VStack(alignment: .leading, spacing: 1) {
-                        Text(s.name).font(BT.font(13))
-                        Text(String(format: "%.1fs", s.duration)).font(BT.font(11)).foregroundStyle(BT.muted)
-                    }
-                    Spacer()
-                    Button { toggleFav(s.id) } label: {
-                        Image(systemName: library.settings.favoriteSounds.contains(s.id) ? "star.fill" : "star").foregroundStyle(BT.amber)
-                    }
-                    .buttonStyle(.plain).accessibilityLabel("Favorite")
-                    Button("Add") { m.addSound(s) }.buttonStyle(BTButtonStyle(small: true))
+                    TextField("Search: bruh, riser, ding…", text: $q).btField()
+                    Button("Import") { importing = true }.buttonStyle(BTButtonStyle())
                 }
-            }
-            HStack {
-                Button("Import") { importing = true }.buttonStyle(BTButtonStyle(small: true))
-                Spacer()
-                Text("Adds at the playhead").font(BT.font(12)).foregroundStyle(BT.muted)
+                BTPillTabs(tabs: ["Favorites", "My sounds", "Starter pack"], selected: $tab)
+                if list.isEmpty {
+                    Text(q.isEmpty ? (tab == 0 ? "Star a sound to keep it here." : "Import your own sound effects (mp3, wav, m4a).") : "No sounds match.")
+                        .font(BT.font(12)).foregroundStyle(BT.muted)
+                }
+                VStack(spacing: 6) {
+                    ForEach(Array(list.enumerated()), id: \.element.id) { i, s in row(s, i + 1) }
+                }
+                Text("Drop MP3, WAV or M4A files here").font(BT.font(12)).foregroundStyle(BT.muted)
+                    .frame(maxWidth: .infinity).frame(height: 40)
+                    .background(RoundedRectangle(cornerRadius: 10).fill(dropping ? BT.accent.opacity(0.08) : Color.clear))
+                    .overlay(RoundedRectangle(cornerRadius: 10).strokeBorder(dropping ? BT.accent : Color(hex: 0x3A3A44), style: StrokeStyle(lineWidth: 1.5, dash: [5, 4])))
+                    .onDrop(of: [.fileURL], isTargeted: $dropping) { items in
+                        for it in items {
+                            _ = it.loadObject(ofClass: URL.self) { u, _ in if let u { DispatchQueue.main.async { library.importSounds([u]) } } }
+                        }
+                        return true
+                    }
             }
         }
         .fileImporter(isPresented: $importing, allowedContentTypes: [.audio, .mp3, .wav, .mpeg4Audio, .aiff], allowsMultipleSelection: true) { r in
             if case .success(let urls) = r { library.importSounds(urls) }
         }
+    }
+
+    private func row(_ s: BTSoundItem, _ n: Int) -> some View {
+        let fav = library.settings.favoriteSounds.contains(s.id)
+        let starter = Library.starterSounds.contains { $0.id == s.id }
+        return HStack(spacing: 7) {
+            Button { m.preview(s) } label: {
+                Image(systemName: "play.fill").font(.system(size: 8)).foregroundStyle(BT.text)
+                    .frame(width: 24, height: 24).background(Circle().fill(Color(hex: 0x2B2B33)))
+            }
+            .buttonStyle(.plain).accessibilityLabel("Preview \(s.name)")
+            VStack(alignment: .leading, spacing: 1) {
+                Text(s.name).font(BT.font(13)).lineLimit(1)
+                Text("\(starter ? "Starter" : "Mine") · \(String(format: "%.1fs", s.duration))").font(BT.font(11.5)).foregroundStyle(BT.muted)
+            }
+            Spacer(minLength: 4)
+            if n <= 9 {
+                Text("\(n)").font(BT.font(10)).foregroundStyle(BT.muted).frame(width: 16, height: 16)
+                    .overlay(RoundedRectangle(cornerRadius: 4).stroke(BT.border2))
+                    .help("Press \(n) to add it at the playhead")
+            }
+            Button { toggleFav(s.id) } label: {
+                Image(systemName: fav ? "star.fill" : "star").font(.system(size: 11)).foregroundStyle(fav ? BT.amber : BT.dim).frame(width: 22, height: 22)
+            }
+            .buttonStyle(.plain).accessibilityLabel(fav ? "Remove from favorites" : "Add to favorites")
+            Button("Add") { m.addSound(s) }.buttonStyle(BTButtonStyle(small: true)).help("Add at the playhead")
+        }
+        .padding(.horizontal, 7).padding(.vertical, 6)
+        .background(RoundedRectangle(cornerRadius: 9).fill(BT.surface))
+        .overlay(RoundedRectangle(cornerRadius: 9).stroke(BT.border))
     }
 
     private func toggleFav(_ id: String) {
@@ -213,121 +273,210 @@ struct SoundsPanel: View {
     }
 }
 
+/// The selected sound (artifact: .sndinspect): play, name, when, volume, duck, fades, remove.
 struct SoundInspector: View {
     @ObservedObject var m: EditorModel
+    @EnvironmentObject var library: Library
     var body: some View {
         if let id = m.selectedSound, let s = m.p.sounds.first(where: { $0.id == id }) {
-            VStack(alignment: .leading, spacing: 10) {
-                HStack {
-                    Text(s.name).font(BT.font(14, .bold))
-                    Text("at \(btTime(s.at, tenths: true))").font(BT.font(12)).foregroundStyle(BT.muted)
-                    Spacer()
-                    Button("Remove from video") { m.deleteSound(id) }.buttonStyle(BTButtonStyle(kind: .danger, small: true))
+            VStack(alignment: .leading, spacing: 9) {
+                HStack(spacing: 8) {
+                    Button { if let item = library.soundItem(s.soundID) { m.preview(item) } } label: {
+                        Image(systemName: "play.fill").font(.system(size: 8)).foregroundStyle(BT.text)
+                            .frame(width: 24, height: 24).background(Circle().fill(Color(hex: 0x2B2B33)))
+                    }
+                    .buttonStyle(.plain).accessibilityLabel("Play \(s.name)")
+                    VStack(alignment: .leading, spacing: 1) {
+                        Text(s.name).font(BT.font(13, .semibold))
+                        Text("at \(btTime(s.at, tenths: true)) · \(String(format: "%.1fs", s.duration))").font(BT.font(11)).foregroundStyle(BT.muted)
+                    }
                 }
-                row("Volume", "\(Int(s.volume * 100))%") { Slider(value: Binding(get: { s.volume }, set: { v in m.updateSound(id) { $0.volume = v } }), in: 0...1.5).tint(BT.accent) }
-                Toggle("Lower my voice under it", isOn: Binding(get: { s.duck }, set: { v in m.updateSound(id) { $0.duck = v } })).font(BT.font(13)).tint(BT.accent)
-                HStack(spacing: 12) {
-                    row("Fade in (s)", String(format: "%.1f", s.fadeIn)) { Slider(value: Binding(get: { s.fadeIn }, set: { v in m.updateSound(id) { $0.fadeIn = v } }), in: 0...2).tint(BT.accent) }
-                    row("Fade out (s)", String(format: "%.1f", s.fadeOut)) { Slider(value: Binding(get: { s.fadeOut }, set: { v in m.updateSound(id) { $0.fadeOut = v } }), in: 0...2).tint(BT.accent) }
+                BTSliderRow(label: "Volume", value: "\(Int((s.volume * 100).rounded()))%", v: Binding(get: { s.volume }, set: { v in m.updateSound(id) { $0.volume = v } }), range: 0...1.5, step: 0.05)
+                BTCheck(label: "Lower my voice under it", isOn: Binding(get: { s.duck }, set: { v in m.updateSound(id) { $0.duck = v } }))
+                HStack(spacing: 10) {
+                    VStack(alignment: .leading, spacing: 4) {
+                        Text("Fade in (s)").font(BT.font(11)).foregroundStyle(BT.muted)
+                        BTNumberField(value: Binding(get: { s.fadeIn }, set: { v in m.updateSound(id) { $0.fadeIn = max(0, min(5, v)) } }))
+                    }
+                    VStack(alignment: .leading, spacing: 4) {
+                        Text("Fade out (s)").font(BT.font(11)).foregroundStyle(BT.muted)
+                        BTNumberField(value: Binding(get: { s.fadeOut }, set: { v in m.updateSound(id) { $0.fadeOut = max(0, min(5, v)) } }))
+                    }
                 }
-                HStack(spacing: 6) {
-                    Button("◀ 0.1s") { m.updateSound(id) { $0.at = max(0, $0.at - 0.1) } }.buttonStyle(BTButtonStyle(small: true))
-                    Button("Move to playhead") { m.updateSound(id) { $0.at = m.time } }.buttonStyle(BTButtonStyle(small: true))
-                    Button("0.1s ▶") { m.updateSound(id) { $0.at += 0.1 } }.buttonStyle(BTButtonStyle(small: true))
-                }
+                Button("Remove from video") { m.deleteSound(id) }
+                    .buttonStyle(.plain).font(BT.font(11.5)).foregroundStyle(BT.danger)
+                    .frame(maxWidth: .infinity).frame(height: 24)
+                    .background(RoundedRectangle(cornerRadius: 6).fill(Color.clear))
+                    .overlay(RoundedRectangle(cornerRadius: 6).stroke(Color(hex: 0x5A2C33)))
+                Text("Drag it on the Sounds lane to move it.").font(BT.font(11)).foregroundStyle(BT.muted)
             }
-            .padding(12)
-            .background(RoundedRectangle(cornerRadius: 10).fill(BT.surface))
-        }
-    }
-    private func row<C: View>(_ l: String, _ v: String, @ViewBuilder _ c: () -> C) -> some View {
-        VStack(alignment: .leading, spacing: 4) {
-            HStack { Text(l).font(BT.font(12)); Spacer(); Text(v).font(BT.font(12)).foregroundStyle(BT.muted) }
-            c()
+            .padding(10)
+            .background(RoundedRectangle(cornerRadius: 10).fill(Color(hex: 0x1F1A12)))
+            .overlay(RoundedRectangle(cornerRadius: 10).stroke(Color(hex: 0x6B4A1C)))
         }
     }
 }
 
-/// A picture on the video: size, rotation, timing, delete.
+/// A picture on the video: size, rotation, delete.
 struct ImageInspector: View {
     @ObservedObject var m: EditorModel
     var body: some View {
         if let id = m.selectedImage, let i = m.p.images.first(where: { $0.id == id }) {
-            VStack(alignment: .leading, spacing: 10) {
-                VStack(alignment: .leading, spacing: 4) {
-                    HStack { Text("Size").font(BT.font(12)); Spacer(); Text("\(Int(i.width * 100))%").font(BT.font(12)).foregroundStyle(BT.muted) }
-                    Slider(value: Binding(get: { i.width }, set: { v in m.updateImage(id) { $0.width = v } }), in: 0.1...1).tint(BT.accent)
-                }
+            VStack(alignment: .leading, spacing: 14) {
+                BTSliderRow(label: "Size", value: "\(Int(i.width * 100))%", v: Binding(get: { i.width }, set: { v in m.updateImage(id) { $0.width = v } }), range: 0.05...1)
                 RotationRow(value: i.rotation) { v in m.updateImage(id) { $0.rotation = v } }
-                HStack {
-                    Text("Shows \(btTime(i.start, tenths: true)) – \(btTime(i.end, tenths: true))").font(BT.font(12)).foregroundStyle(BT.muted)
-                    Spacer()
-                    Button("Delete") { m.deleteImage(id) }.buttonStyle(BTButtonStyle(kind: .danger, small: true))
-                }
-                Text("Drag the picture on the video to move it.").font(BT.font(12)).foregroundStyle(BT.muted)
+                Text("Drag it on the video to move it. Drag its ends on the timeline to change timing.").font(BT.font(12)).foregroundStyle(BT.muted)
+                Button("Delete") { m.deleteImage(id) }.buttonStyle(BTButtonStyle(kind: .danger, full: true))
             }
         }
     }
 }
 
+/// Rotation slider −180…180 with Reset (artifact: rotation row).
 struct RotationRow: View {
     let value: Double
     let set: (Double) -> Void
     var body: some View {
         VStack(alignment: .leading, spacing: 4) {
             HStack {
-                Text("Rotation").font(BT.font(12)); Spacer()
-                Text("\(Int(value))°").font(BT.font(12)).foregroundStyle(BT.muted)
-                Button("Reset") { set(0) }.buttonStyle(.plain).font(BT.font(12)).foregroundStyle(BT.accent)
+                Text("Rotation").font(BT.font(13)); Spacer()
+                Text("\(Int(value))°").font(BT.font(13)).foregroundStyle(BT.muted)
+                Button("Reset") { set(0) }.buttonStyle(.plain).font(BT.font(12)).foregroundStyle(BT.muted).underline()
             }
-            Slider(value: Binding(get: { value }, set: { set($0.rounded()) }), in: -45...45).tint(BT.accent)
+            BTRange(v: Binding(get: { value }, set: { set($0.rounded()) }), range: -180...180, step: 1)
         }
     }
 }
 
-/// COPY: your Trakr copy vault (pasted post text, captions, button text, CTAs) (artifact: trakr.js).
+// MARK: - Copy vault
+
+/// COPY VAULT (artifact: CopyVault): post text + CTAs from Trakr, one click to put them on the video.
 struct CopyPanel: View {
     @ObservedObject var m: EditorModel
     @EnvironmentObject var library: Library
-    @State private var editingVault = false
-
-    private var lines: [String] {
-        library.settings.copyVault.split(whereSeparator: \.isNewline).map { $0.trimmingCharacters(in: .whitespaces) }.filter { $0.count > 1 }
-    }
+    @State private var q = ""
+    @State private var allBrands = false
+    @State private var refreshing = false
 
     var body: some View {
         VStack(alignment: .leading, spacing: 10) {
-            HStack { Eyebrow("Trakr copy"); Spacer(); Button(editingVault ? "Done" : "Paste / edit") { editingVault.toggle() }.buttonStyle(BTButtonStyle(small: true)) }
-            if editingVault || lines.isEmpty {
-                Text("Open your Trakr feed, copy it, and paste it here. Everything is kept in BestTake.").font(BT.font(12)).foregroundStyle(BT.muted)
-                TextEditor(text: $library.settings.copyVault).font(BT.font(13)).frame(minHeight: 160).scrollContentBackground(.hidden).btField()
+            HStack {
+                Eyebrow("Copy vault")
+                Spacer()
+                Button("Refresh from Trakr") { Modals.shared.showTrakr() }.buttonStyle(.plain).font(BT.font(13)).foregroundStyle(BT.accent).underline()
             }
-            ForEach(Array(lines.enumerated()), id: \.offset) { _, line in
+            if let data = library.settings.trakr {
+                let brand = library.product(for: m.p)?.brand ?? ""
+                TextField("Search post text & CTAs", text: $q).btField()
+                if !brand.isEmpty { BTCheck(label: "Show all brands (not just \(brand))", isOn: $allBrands, small: true) }
+                let K = data.kinds()
+                section("Post text", kind: K.post, key: "post", data: data, brand: brand)
+                section("CTAs", kind: K.cta, key: "cta", data: data, brand: brand)
+                Text("Add puts it on the video: CTAs go on the clip under the playhead, post text with several blocks fills your texts in order. Select a text first to swap it.")
+                    .font(BT.font(12)).foregroundStyle(BT.muted)
+            } else {
+                Text("Your post text and CTAs from Trakr show up here.").font(BT.font(12)).foregroundStyle(BT.muted)
+                Button("Connect Trakr") { Modals.shared.showTrakr() }.buttonStyle(BTButtonStyle(full: true))
+            }
+        }
+
+    }
+
+    @ViewBuilder private func section(_ title: String, kind: String, key: String, data: BTTrakr, brand: String) -> some View {
+        let term = q.trimmingCharacters(in: .whitespaces).lowercased()
+        let rows = data.items(kind, brand: allBrands ? "" : brand).filter { term.isEmpty || $0.copyText.lowercased().contains(term) }
+        VStack(alignment: .leading, spacing: 6) {
+            HStack { Text(title.uppercased()).font(BT.font(11, .semibold)).tracking(0.8).foregroundStyle(BT.muted); Spacer(); Text("\(rows.count)").font(BT.font(11)).foregroundStyle(BT.muted) }
+            if rows.isEmpty {
+                Text(!term.isEmpty ? "No matches." : (!brand.isEmpty && !allBrands ? "Nothing for this brand. Try Show all brands." : "None saved in Trakr yet."))
+                    .font(BT.font(12)).foregroundStyle(BT.muted)
+            }
+            ForEach(rows) { i in
                 VStack(alignment: .leading, spacing: 6) {
-                    Text(line).font(BT.font(13)).fixedSize(horizontal: false, vertical: true)
+                    Text(i.copyText).font(BT.font(13)).fixedSize(horizontal: false, vertical: true)
+                    Text([i.favorite == 1 ? "★" : "", i.brands.isEmpty ? "General" : i.brands.joined(separator: ", "), i.blocks.count > 1 ? "\(i.blocks.count) blocks" : ""].filter { !$0.isEmpty }.joined(separator: " · "))
+                        .font(BT.font(11)).foregroundStyle(BT.muted)
                     HStack(spacing: 6) {
-                        Button("Caption") { m.editDetails { $0.caption = line }; m.objectWillChange.send(); Toast.shared.show("Caption set") }.buttonStyle(BTButtonStyle(small: true))
-                        if line.count <= 30 { Button("Button") { m.editDetails { $0.linkName = line }; m.objectWillChange.send(); Toast.shared.show("Button name set") }.buttonStyle(BTButtonStyle(small: true)) }
-                        Button("On video") { m.addText(); if let id = m.selectedText { m.updateText(id) { $0.text = line } } }.buttonStyle(BTButtonStyle(small: true))
+                        Button("Add") { use(i, key) }.buttonStyle(BTButtonStyle(kind: .primary, small: true))
+                            .help(key == "cta" ? "Put this CTA on the clip under the playhead (or swap the selected text)" : "Put this on the video (or swap the selected text)")
+                        Button("Copy") { copy(i.copyText) }.buttonStyle(BTButtonStyle(small: true))
                     }
                 }
                 .padding(10)
                 .background(RoundedRectangle(cornerRadius: 8).fill(BT.surface))
+                .overlay(RoundedRectangle(cornerRadius: 8).stroke(BT.border))
             }
         }
     }
+
+    private func copy(_ t: String) {
+        #if os(macOS)
+        NSPasteboard.general.clearContents(); NSPasteboard.general.setString(t, forType: .string)
+        #else
+        UIPasteboard.general.string = t
+        #endif
+        Toast.shared.show("Copied")
+    }
+
+    /// The artifact's CopyVault.use: swap the selected text, add on the clip under the playhead, or fill texts in order.
+    private func use(_ item: BTTrakr.Item, _ kind: String) {
+        let blocks = item.blocks, t = m.time
+        let base = m.p.texts.first
+        func mk(_ text: String, _ a: Double, _ b: Double, y: Double? = nil) -> BTTextOverlay {
+            BTTextOverlay(text: text, start: max(0, a), end: max(a + 0.3, b), x: base?.x ?? 0.5, y: y ?? base?.y ?? 0.3, size: base?.px ?? 64,
+                          textColor: base?.textColor ?? "#111114", boxColor: base?.boxColor ?? "#FFFFFF", style: base?.style ?? "box")
+        }
+        let span: (Double, Double) = {
+            let st = m.starts()
+            if let s = m.target, let a = st[s.id] { return (a, a + s.playDuration) }
+            return (t, min(m.total, t + 3))
+        }()
+        let selID = m.selectedText
+        var first: UUID?
+        var msg = ""
+        if kind == "cta" {
+            if let selID { m.updateText(selID) { $0.text = item.copyText.trimmingCharacters(in: .whitespacesAndNewlines) }; first = selID; msg = "Swapped in the CTA" }
+            else {
+                let o = mk(item.copyText.trimmingCharacters(in: .whitespacesAndNewlines), max(span.0, min(t, span.1 - 0.5)), span.1, y: min(0.85, (base?.y ?? 0.3) + 0.42))
+                m.edit { $0.texts.append(o) }; first = o.id; msg = "Added the CTA on this clip"
+            }
+        } else if blocks.count <= 1 {
+            let txt = item.copyText.trimmingCharacters(in: .whitespacesAndNewlines)
+            if let selID { m.updateText(selID) { $0.text = txt }; first = selID; msg = "Swapped in the post text" }
+            else { let o = mk(txt, span.0, span.1); m.edit { $0.texts.append(o) }; first = o.id; msg = "Added on this clip" }
+        } else {
+            var slots = m.p.texts.sorted { $0.start < $1.start }.map(\.id)
+            let st = m.starts()
+            let clipSpans = m.p.segments.filter(\.keep).compactMap { s in st[s.id].map { ($0, $0 + s.playDuration) } }
+            m.edit { p in
+                for (i, b) in blocks.enumerated() {
+                    if i < slots.count, let k = p.texts.firstIndex(where: { $0.id == slots[i] }) { p.texts[k].text = b; if first == nil { first = slots[i] }; continue }
+                    let after = i > 0 ? (p.texts.first { $0.id == slots[i - 1] }?.end ?? t) : t
+                    let o: BTTextOverlay
+                    if let s = clipSpans.first(where: { $0.0 >= after - 0.01 }) { o = mk(b, s.0, s.1) } else { o = mk(b, min(after, m.total - 1), min(m.total, after + 3)) }
+                    p.texts.append(o); slots.append(o.id); if first == nil { first = o.id }
+                }
+            }
+            msg = "Filled \(blocks.count) text blocks"
+        }
+        if let first { m.selectNone(); m.selectedText = first }
+        Toast.shared.show(msg)
+    }
 }
+
+// MARK: - Clip picker
 
 /// Pick a clip from your Text posts sections (Add clip / Replace clip).
 struct ClipPickerSheet: View {
     @EnvironmentObject var library: Library
-    @Environment(\.dismiss) private var dismiss
     let title: String
+    var close: () -> Void = {}
     let pick: (BTLibraryClip) -> Void
+    private func dismiss() { close() }
 
     var body: some View {
-        VStack(alignment: .leading, spacing: 14) {
-            HStack { Text(title).font(BT.font(16, .bold)); Spacer(); Button("Cancel") { dismiss() }.buttonStyle(BTButtonStyle()) }
+        BTModalCard(width: 640) {
+            HStack { BTModalTitle(title); Spacer(); Button("Cancel") { dismiss() }.buttonStyle(BTButtonStyle()) }
             ScrollView {
                 VStack(alignment: .leading, spacing: 14) {
                     group("Unsorted", library.textLib.clips.filter { $0.sectionID == nil })
@@ -337,11 +486,8 @@ struct ClipPickerSheet: View {
                     }
                 }
             }
+            .frame(maxHeight: 480)
         }
-        .padding(20)
-        .frame(minWidth: isPhone ? nil : 560, minHeight: isPhone ? nil : 480)
-        .background(BT.panel).foregroundStyle(BT.text)
-        .preferredColorScheme(.dark)
     }
 
     @ViewBuilder private func group(_ name: String, _ clips: [BTLibraryClip]) -> some View {
