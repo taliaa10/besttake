@@ -65,16 +65,23 @@ struct BTRootView: View {
             } else {
                 VStack(spacing: 0) {
                     header
+                    if !isPhone {
+                        // Mac: one tab bar, same place on every tab
+                        tabs
+                            .frame(maxWidth: 1440, alignment: .leading)
+                            .padding(.horizontal, 33).padding(.top, 22).padding(.bottom, 14)
+                            .frame(maxWidth: .infinity)
+                    }
                     if tab == .record {
-                        if !isPhone { tabs.padding(.horizontal, 14).padding(.top, 20) }
                         RecordTab()
                     } else if tab == .today && !isPhone {
-                        tabs.padding(.horizontal, 33).padding(.top, 18).padding(.bottom, 4)
                         TodayView(open: { openProject = $0 })
+                            .padding(.horizontal, 11)          // lines Today's left column up with the tab bar
+                            .frame(maxWidth: 1462)
+                            .frame(maxWidth: .infinity)
                     } else {
                     ScrollView {
                         VStack(alignment: .leading, spacing: 0) {
-                            if !isPhone { tabs.padding(.bottom, 18) }
                             switch tab {
                             case .record: EmptyView()
                             case .today: TodayView(open: { openProject = $0 })
@@ -83,7 +90,7 @@ struct BTRootView: View {
                             }
                         }
                         .padding(.horizontal, isPhone ? 14 : 33)
-                        .padding(.top, isPhone ? 20 : 40)
+                        .padding(.top, isPhone ? 20 : 26)
                         .padding(.bottom, isPhone ? 110 : 40)   // room for the bottom bar
                         .frame(maxWidth: 1440)
                         .frame(maxWidth: .infinity)
@@ -146,16 +153,16 @@ struct BTRootView: View {
                         .font(BT.font(13, .semibold))
                         .foregroundStyle(tab == t ? .white : Color(hex: 0xA7A7B3))
                         .lineLimit(1).minimumScaleFactor(0.85)
-                        .padding(.horizontal, 14).padding(.vertical, 7)
+                        .padding(.horizontal, 20).padding(.vertical, 9)
                         .frame(maxWidth: isPhone ? .infinity : nil)
                         .background(RoundedRectangle(cornerRadius: 7).fill(tab == t ? BT.tabOn : .clear))
                         .contentShape(Rectangle())
                 }
                 .buttonStyle(.plain)
             }
-            if !isPhone { Spacer(minLength: 0) }
         }
-        .padding(3)
+        .padding(4)
+        .fixedSize()
         .background(RoundedRectangle(cornerRadius: 10).fill(BT.tabsBg))
         .overlay(RoundedRectangle(cornerRadius: 10).stroke(BT.tabsBorder))
     }
