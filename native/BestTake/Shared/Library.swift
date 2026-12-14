@@ -218,12 +218,31 @@ final class Library: ObservableObject {
     private struct WebLibrary: Decodable {
         struct Section: Decodable { let id: String; let name: String; let color: String?; let hint: String? }
         struct Clip: Decodable {
-            let id: String; let file: String; let name: String?; let section: String?; let shot: String?
+            let id: String; let file: String; let parts: Int?; let size: Int?; let name: String?; let section: String?; let shot: String?
             let product: String?; let productName: String?; let productBrand: String?; let starred: Bool?
             let dur: Double?; let added: Double?
         }
         let sections: [Section]
         let clips: [Clip]
+    }
+
+    /// Big clips arrive as <file>.part0000, .part0001…: join them back into one file.
+    private static func joinOrCopy(_ src: URL, parts: Int, size: Int?, to dest: URL) -> Bool {
+        guard parts > 0 else { return (try? FileManager.default.copyItem(at: src, to: dest)) != nil }
+        guard FileManager.default.createFile(atPath: dest.path, contents: nil),
+              let out = try? FileHandle(forWritingTo: dest) else { return false }
+        defer { try? out.close() }
+        for k in 0..<parts {
+            let piece = src.deletingLastPathComponent().appendingPathComponent(src.lastPathComponent + ".part" + String(format: "%04d", k))
+            guard let d = try? Data(contentsOf: piece, options: .mappedIfSafe) else {
+                try? FileManager.default.removeItem(at: dest); return false
+            }
+            out.write(d)
+        }
+        if let size, (try? FileManager.default.attributesOfItem(atPath: dest.path)[.size] as? NSNumber)?.intValue != size {
+            try? FileManager.default.removeItem(at: dest); return false
+        }
+        return true
     }
 
     /// Reads Documents › BestTake Library Export (library.json + clips/) and adds every clip to the
@@ -245,7 +264,7 @@ final class Library: ObservableObject {
                 let ext = src.pathExtension.isEmpty ? "mov" : src.pathExtension.lowercased()
                 let name = UUID().uuidString + "." + ext
                 let dest = self.clipsDir.appendingPathComponent(name)
-                if (try? FileManager.default.copyItem(at: src, to: dest)) != nil {
+                if Library.joinOrCopy(src, parts: c.parts ?? 0, size: c.size, to: dest) {
                     copied.append((c, name, (c.dur ?? 0) > 0 ? c.dur! : Library.duration(of: dest)))
                 } else { missing += 1 }
             }

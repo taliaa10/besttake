@@ -916,10 +916,24 @@ const TP = (() => {
       if (!f) { missing++; continue; }
       const ext = ((f.name || '').match(/\.(mov|mp4|m4v)$/i) || [, (f.type || '').includes('quicktime') ? 'mov' : 'mp4'])[1].toLowerCase();
       const file = `${c.id}.${ext}`;
-      const st = await desk.fs.stat(`${dir}/clips/${file}`).catch(() => null);
-      if (!st || st.size !== f.size) await desk.fs.writeFile(`${dir}/clips/${file}`, new Uint8Array(await f.arrayBuffer()));
+      // Big clips go over in 8 MB pieces (one huge write hangs); the native app joins them on import.
+      const PART = 8 * 1024 * 1024;
+      const parts = f.size > PART ? Math.ceil(f.size / PART) : 0;
+      if (!parts) {
+        const st = await desk.fs.stat(`${dir}/clips/${file}`).catch(() => null);
+        if (!st || st.size !== f.size) await desk.fs.writeFile(`${dir}/clips/${file}`, new Uint8Array(await f.arrayBuffer()));
+      } else {
+        for (let k = 0; k < parts && !exportCancel; k++) {
+          const name = `${dir}/clips/${file}.part${String(k).padStart(4, '0')}`;
+          const want = Math.min(PART, f.size - k * PART);
+          const st = await desk.fs.stat(name).catch(() => null);
+          if (st && st.size === want) continue;   // already there from an earlier run
+          bx(null, `${i + 1} of ${list.length}: ${c.name} (${Math.round(100 * k / parts)}%)`, (i + k / parts) / list.length);
+          await desk.fs.writeFile(name, new Uint8Array(await f.slice(k * PART, k * PART + want).arrayBuffer()));
+        }
+      }
       const pr = prods.find(p => p.key === c.product);
-      out.push({ id: c.id, file, name: c.name || '', section: c.section || 'unsorted', shot: c.shot || '', product: c.product || '',
+      out.push({ id: c.id, file, parts, size: f.size, name: c.name || '', section: c.section || 'unsorted', shot: c.shot || '', product: c.product || '',
                  productName: pr ? pr.name : '', productBrand: pr ? pr.brand : '', starred: !!c.fav, dur: c.dur || 0, added: c.added || 0 });
       done++;
     }
