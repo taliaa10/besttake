@@ -220,6 +220,7 @@ struct AskCard: View {
 /// Everything that floats over the app: dialogs, the progress box, toasts.
 struct ModalLayer: View {
     @ObservedObject var modals = Modals.shared
+    @ObservedObject var tp = TPBuild.shared
     @EnvironmentObject var library: Library
     var body: some View {
         ZStack {
@@ -234,6 +235,14 @@ struct ModalLayer: View {
             if modals.trakr {
                 Color.black.opacity(0.6).ignoresSafeArea().onTapGesture { modals.trakr = false }
                 TrakrRefreshSheet(after: modals.trakrAfter)
+            }
+            if tp.selecting && tp.preview == nil {
+                VStack { Spacer(); ClipBulkBar().padding(.bottom, isPhone ? 84 : 24) }
+                    .transition(.move(edge: .bottom).combined(with: .opacity))
+            }
+            if let i = tp.preview, tp.previewList.indices.contains(i) {
+                Color.black.opacity(0.6).ignoresSafeArea().onTapGesture { tp.preview = nil }
+                ClipPreviewCard(index: i)
             }
             if let a = modals.ask {
                 Color.black.opacity(0.6).ignoresSafeArea().onTapGesture { modals.ask = nil }

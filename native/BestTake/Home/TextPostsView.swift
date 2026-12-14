@@ -12,8 +12,13 @@ struct TextPostsView: View {
 
     @State private var search = ""
     @State private var productFilter = ""        // "" = All products
-    @State private var selecting = false
-    @State private var selected: Set<UUID> = []
+    @ObservedObject private var tp = TPBuild.shared
+    @State private var expanded: Set<String> = []          // sections opened with "Show all"
+    @State private var gridWidth: CGFloat = 600
+    @State private var tileFrames: [UUID: CGRect] = [:]
+    @State private var marq: CGRect?
+    @State private var marqOn: Bool?                       // nil = not decided yet for this drag
+    @State private var marqBase: Set<UUID> = []
     @State private var newSectionName = ""
     @State private var askingNewSection = false
     @State private var uploadTarget: UUID?? = nil  // .some(nil) = Unsorted
@@ -36,7 +41,9 @@ struct TextPostsView: View {
         .fileImporter(isPresented: $uploading, allowedContentTypes: [.movie, .video, .mpeg4Movie, .quickTimeMovie], allowsMultipleSelection: true) { r in
             if case .success(let urls) = r { library.importClips(urls, section: uploadTarget ?? nil) }
         }
-        .onAppear { runPendingDaily() }
+        .onAppear { runPendingDaily(); tp.library = library; refreshVisible() }
+        .onDisappear { tp.setSelecting(false) }
+        .onChange(of: visibleKey) { refreshVisible() }
         .onChange(of: HomeNav.shared.pendingDaily) { runPendingDaily() }
     }
 
@@ -130,7 +137,6 @@ struct TextPostsView: View {
     private var libraryColumn: some View {
         VStack(alignment: .leading, spacing: 12) {
             tools
-            if selecting { bulkBar }
             if libMode == "shot" {
                 shotCard(nil)
                 ForEach(BTShot.all) { shotCard($0) }
@@ -142,6 +148,68 @@ struct TextPostsView: View {
                 }
             }
         }
+        .coordinateSpace(name: "tplib")
+        .onPreferenceChange(TileFramesKey.self) { tileFrames = $0 }
+        .overlay(alignment: .topLeading) {
+            if let r = marq {
+                RoundedRectangle(cornerRadius: 6).fill(BT.accent.opacity(0.10))
+                    .overlay(RoundedRectangle(cornerRadius: 6).stroke(BT.accent.opacity(0.75), lineWidth: 1))
+                    .frame(width: r.width, height: r.height).offset(x: r.minX, y: r.minY).allowsHitTesting(false)
+            }
+        }
+        #if os(macOS)
+        .contentShape(Rectangle())
+        .gesture(marquee)
+        #endif
+    }
+
+    /// Mac: press on an empty spot in the library and drag a box over clips (artifact: marqueeStart/Move/End).
+    private var marquee: some Gesture {
+        DragGesture(minimumDistance: 6, coordinateSpace: .named("tplib"))
+            .onChanged { v in
+                if marqOn == nil {
+                    marqOn = !tileFrames.values.contains { $0.insetBy(dx: 0, dy: -4).contains(v.startLocation) }
+                    if marqOn == true {
+                        #if os(macOS)
+                        let mods = !NSEvent.modifierFlags.intersection([.shift, .command, .control]).isEmpty
+                        #else
+                        let mods = false
+                        #endif
+                        marqBase = (tp.selecting || mods) ? tp.selected : []
+                        if !tp.selecting { tp.selecting = true }
+                    }
+                }
+                guard marqOn == true else { return }
+                let r = CGRect(x: min(v.startLocation.x, v.location.x), y: min(v.startLocation.y, v.location.y),
+                               width: abs(v.location.x - v.startLocation.x), height: abs(v.location.y - v.startLocation.y))
+                marq = r
+                var sel = marqBase
+                for (id, f) in tileFrames where f.intersects(r) { sel.insert(id) }
+                tp.selected = sel
+            }
+            .onEnded { _ in marq = nil; marqOn = nil }
+    }
+
+    /// Clip click: select when selecting (Shift = range, ⌘/Shift starts selecting), else add it to Build a post.
+    private func tapClip(_ c: BTLibraryClip) {
+        #if os(macOS)
+        let f = NSEvent.modifierFlags
+        let shift = f.contains(.shift), cmd = f.contains(.command) || f.contains(.control)
+        #else
+        let shift = false, cmd = false
+        #endif
+        if tp.selecting { tp.toggleChosen(c.id, range: shift) }
+        else if cmd || shift { tp.selecting = true; tp.toggleChosen(c.id, range: shift) }
+        else { tp.addPick(c) }
+    }
+
+    private var visibleKey: String {
+        "\(search)|\(productFilter)|\(libMode)|\(library.textLib.clips.map { "\($0.id)\($0.sectionID?.uuidString ?? "")\($0.starred)\($0.productKey ?? "")" }.joined())"
+    }
+    private func refreshVisible() {
+        tp.visible = libMode == "shot"
+            ? ([nil] + BTShot.all.map { Optional($0) }).flatMap { shotClips($0) }.map(\.id)
+            : (visibleClips(in: .some(nil)) + library.textLib.sections.flatMap { visibleClips(in: $0.id) }).map(\.id)
     }
 
     private var tools: some View {
@@ -152,8 +220,8 @@ struct TextPostsView: View {
                 BTSelect(options: [("sections", "View: My sections"), ("shot", "View: Shot types (beta)")], selection: $libMode, height: 34).frame(maxWidth: 210)
                 Spacer(minLength: 0)
                 if !isPhone {
-                    Button(selecting ? "Done" : "Select") { selecting.toggle(); selected = [] }.buttonStyle(BTButtonStyle(small: true))
-                        .help("Select several clips")
+                    Button("Select") { tp.setSelecting(!tp.selecting) }.buttonStyle(BTButtonStyle(kind: tp.selecting ? .primary : .normal, small: true))
+                        .help("Select several clips (or drag a box over them)")
                     Button("+ New section") { newSection() }.buttonStyle(BTButtonStyle(small: true))
                     Button("Import from web app") { pickWebLibrary() }.buttonStyle(BTButtonStyle(small: true))
                         .help("Pick Documents › BestTake Library Export (made by Export to native app in the web app)")
@@ -162,7 +230,7 @@ struct TextPostsView: View {
             if isPhone {
                 HStack(spacing: 8) {
                     Spacer()
-                    Button(selecting ? "Done" : "Select") { selecting.toggle(); selected = [] }.buttonStyle(BTButtonStyle(small: true))
+                    Button("Select") { tp.setSelecting(!tp.selecting) }.buttonStyle(BTButtonStyle(kind: tp.selecting ? .primary : .normal, small: true))
                     Button("+ New section") { newSection() }.buttonStyle(BTButtonStyle(small: true))
                 }
             }
@@ -174,67 +242,42 @@ struct TextPostsView: View {
         }
     }
 
-    private var bulkBar: some View {
-        HStack(spacing: 8) {
-            Text("\(selected.count) selected").font(BT.font(13, .semibold))
-            Spacer()
-            Button("All") { selected = Set(visibleClips(in: .some(nil)).map(\.id) + library.textLib.sections.flatMap { visibleClips(in: $0.id) }.map(\.id)) }
-                .buttonStyle(BTButtonStyle(small: true))
-            Button("None") { selected = [] }.buttonStyle(BTButtonStyle(small: true))
-            Menu("Move to…") {
-                Button("Unsorted") { bulk { $0.sectionID = nil } }
-                ForEach(library.textLib.sections) { s in Button(s.name) { bulk { $0.sectionID = s.id } } }
-            }
-            .menuStyle(.borderlessButton).fixedSize()
-            Menu("Product…") {
-                Button("No product") { bulk { $0.productKey = nil } }
-                ForEach(library.settings.products) { p in Button(p.name) { bulk { $0.productKey = p.key } } }
-            }
-            .menuStyle(.borderlessButton).fixedSize()
-            Button("★ Star") { bulk { $0.starred.toggle() } }.buttonStyle(BTButtonStyle(small: true))
-            Button("Delete") {
-                library.textLib.clips.removeAll { selected.contains($0.id) }
-                selected = []
-            }
-            .buttonStyle(BTButtonStyle(kind: .danger, small: true))
-        }
-        .padding(10)
-        .background(RoundedRectangle(cornerRadius: 12).fill(BT.surface))
-    }
-
-    private func bulk(_ change: (inout BTLibraryClip) -> Void) {
-        for i in library.textLib.clips.indices where selected.contains(library.textLib.clips[i].id) { change(&library.textLib.clips[i]) }
-    }
-
     private func visibleClips(in section: UUID??) -> [BTLibraryClip] {
         library.textLib.clips.filter { c in
             (c.sectionID == (section ?? nil)) &&
-            (productFilter.isEmpty || c.productKey == productFilter) &&
-            (search.isEmpty || c.file.localizedCaseInsensitiveContains(search) || (library.settings.products.first { $0.key == c.productKey }?.name.localizedCaseInsensitiveContains(search) ?? false))
+            (productFilter.isEmpty || c.productKey == productFilter || c.productKey == nil) &&
+            (search.isEmpty || (c.name ?? c.file).localizedCaseInsensitiveContains(search) || (library.settings.products.first { $0.key == c.productKey }?.name.localizedCaseInsensitiveContains(search) ?? false))
         }
         .sorted { ($0.starred ? 0 : 1, $0.added) < ($1.starred ? 0 : 1, $1.added) }
     }
 
     private func sectionCard(_ id: UUID?, name: String, hint: String, color: UInt32, empty: String, dashed: Bool) -> some View {
         let clips = visibleClips(in: .some(id))
+        let key = id?.uuidString ?? "unsorted"
+        let sec = id.flatMap { i in library.textLib.sections.first { $0.id == i } }
+        let used = sec.map { s in BTFramework.all.contains { $0.slots.contains { $0.section == s.key } } } ?? true
         return VStack(alignment: .leading, spacing: 12) {
             HStack(spacing: 8) {
                 Circle().fill(Color(hex: color)).frame(width: 9, height: 9)
                 Text(name).font(BT.font(15, .bold))
-                Text(hint).font(BT.font(13)).foregroundStyle(BT.muted).lineLimit(1)
-                Spacer()
-                Text("\(clips.count) clips").font(BT.font(12)).foregroundStyle(BT.muted)
+                    .onTapGesture(count: 2) { if let sec { rename(sec) } }
+                    .help(sec == nil ? "" : "Double-click to rename")
+                if !isPhone { Text(hint).font(BT.font(13)).foregroundStyle(BT.muted).lineLimit(1) }
+                Spacer(minLength: 4)
+                moreLink(key, clips.count)
+                countLabel(clips)
                 Button("Upload") { uploadTarget = .some(id); uploading = true }
                     .buttonStyle(BTButtonStyle(kind: id == nil ? .primary : .normal, small: true))
+                if let sec, !used {
+                    Button("Delete") { deleteSection(sec) }.buttonStyle(BTButtonStyle(kind: .danger, small: true))
+                }
             }
             if clips.isEmpty {
                 Text(empty).font(BT.font(13)).foregroundStyle(BT.dim).multilineTextAlignment(.center)
                     .frame(maxWidth: .infinity).padding(.vertical, 30)
                     .overlay(RoundedRectangle(cornerRadius: 10).strokeBorder(BT.border2, style: StrokeStyle(lineWidth: 1, dash: [4, 4])))
             } else {
-                LazyVGrid(columns: [GridItem(.adaptive(minimum: 74), spacing: 8)], spacing: 8) {
-                    ForEach(clips) { c in clipTile(c) }
-                }
+                clipGrid(clips, key: key)
             }
         }
         .padding(14)
@@ -245,26 +288,108 @@ struct TextPostsView: View {
         }
     }
 
+    /// "★ 2 · 15 clips"
+    private func countLabel(_ clips: [BTLibraryClip]) -> some View {
+        let fav = clips.filter(\.starred).count
+        return (fav > 0 ? Text("★ \(fav)").foregroundColor(Color(hex: 0xFFC94D)) + Text(" · ") : Text(""))
+            + Text("\(clips.count) clip\(clips.count == 1 ? "" : "s")")
+    }
+
+    private let tileMin: CGFloat = 96, tileGap: CGFloat = 10
+    private var perRow: Int { max(1, Int((gridWidth + tileGap) / (tileMin + tileGap))) }
+
+    /// "Show all 15" / "Show less" (each section shows 2 rows until opened)
+    @ViewBuilder private func moreLink(_ key: String, _ n: Int) -> some View {
+        if n > perRow * 2 {
+            Button(expanded.contains(key) ? "Show less" : "Show all \(n)") {
+                if expanded.contains(key) { expanded.remove(key) } else { expanded.insert(key) }
+            }
+            .buttonStyle(.plain).font(BT.font(12, .semibold)).foregroundStyle(BT.accent).underline()
+            .help(expanded.contains(key) ? "" : "\(n - perRow * 2) more")
+        }
+    }
+
+    private func clipGrid(_ clips: [BTLibraryClip], key: String) -> some View {
+        let open = expanded.contains(key)
+        let shown = open ? clips : Array(clips.prefix(perRow * 2))
+        return LazyVGrid(columns: [GridItem(.adaptive(minimum: tileMin), spacing: tileGap)], spacing: 12) {
+            ForEach(shown) { c in
+                ClipTile(clip: c, shotMode: libMode == "shot") { tapClip(c) }
+                    .opacity(1)
+                    .onDrag { NSItemProvider(object: c.id.uuidString as NSString) }
+                    .contextMenu { tileMenu(c) }
+            }
+        }
+        .onGeometryChange(for: CGFloat.self) { $0.size.width } action: { gridWidth = $0 }
+        .mask {
+            if !open && clips.count > shown.count {
+                LinearGradient(stops: [.init(color: .black, location: 0.82), .init(color: .black.opacity(0.15), location: 1)], startPoint: .top, endPoint: .bottom)
+            } else { Rectangle() }
+        }
+    }
+
+    @ViewBuilder private func tileMenu(_ c: BTLibraryClip) -> some View {
+        Button(tp.selecting ? (tp.selected.contains(c.id) ? "Deselect" : "Select") : "Select") {
+            tp.selecting = true; tp.toggleChosen(c.id)
+        }
+        Button("Preview") { tp.openPreview(c.id) }
+        Button(c.starred ? "Unstar" : "★ Star") { update(c) { $0.starred.toggle() } }
+        Menu("Move to") {
+            Button("Unsorted") { update(c) { $0.sectionID = nil } }
+            ForEach(library.textLib.sections) { s in Button(s.name) { update(c) { $0.sectionID = s.id } } }
+        }
+        Menu("Shot type") {
+            Button("None") { update(c) { $0.shot = nil } }
+            ForEach(BTShot.all) { sh in Button((c.shot == sh.id ? "✓ " : "") + sh.name) { update(c) { $0.shot = sh.id } } }
+        }
+        Menu("Product") {
+            Button("No product") { update(c) { $0.productKey = nil } }
+            ForEach(library.settings.products) { p in Button(p.name) { update(c) { $0.productKey = p.key } } }
+        }
+        Button("Remove", role: .destructive) {
+            let id = c.id
+            library.textLib.clips.removeAll { $0.id == id }
+            tp.picks = tp.picks.map { $0.filter { $0 != id } }
+        }
+    }
+
+    private func rename(_ sec: BTClipSection) {
+        Modals.shared.ask = Modals.Ask(title: "Rename “\(sec.name)”", field: sec.name, yes: "Rename") { t in
+            let n = String(t.trimmingCharacters(in: .whitespaces).prefix(40))
+            if !n.isEmpty, let i = library.textLib.sections.firstIndex(where: { $0.id == sec.id }) { library.textLib.sections[i].name = n }
+        }
+    }
+    private func deleteSection(_ sec: BTClipSection) {
+        if library.textLib.clips.contains(where: { $0.sectionID == sec.id }) { Toast.shared.show("Move or remove its clips first"); return }
+        library.textLib.sections.removeAll { $0.id == sec.id }
+    }
+
+    private func shotClips(_ shot: BTShot?) -> [BTLibraryClip] {
+        library.textLib.clips.filter { c in
+            c.shot == shot?.id && (productFilter.isEmpty || c.productKey == productFilter || c.productKey == nil) &&
+            (search.isEmpty || (c.name ?? c.file).localizedCaseInsensitiveContains(search))
+        }.sorted { ($0.starred ? 0 : 1, $0.added) < ($1.starred ? 0 : 1, $1.added) }
+    }
+
     /// Shot types view: the same clips grouped by their shot tag (drop a clip here to tag it).
     private func shotCard(_ shot: BTShot?) -> some View {
-        let clips = library.textLib.clips.filter { c in
-            c.shot == shot?.id && (productFilter.isEmpty || c.productKey == productFilter) &&
-            (search.isEmpty || c.file.localizedCaseInsensitiveContains(search))
-        }.sorted { ($0.starred ? 0 : 1, $0.added) < ($1.starred ? 0 : 1, $1.added) }
+        let clips = shotClips(shot)
+        let key = "shot:" + (shot?.id ?? "none")
         return VStack(alignment: .leading, spacing: 12) {
             HStack(spacing: 8) {
                 Circle().fill(Color(hex: shot?.color ?? 0x8A8A93)).frame(width: 9, height: 9)
                 Text(shot?.name ?? "No shot type yet").font(BT.font(15, .bold))
-                Text(shot?.hint ?? "Drag clips onto a shot type to tag them").font(BT.font(13)).foregroundStyle(BT.muted).lineLimit(1)
-                Spacer()
-                Text("\(clips.count) clips").font(BT.font(12)).foregroundStyle(BT.muted)
+                if !isPhone { Text(shot?.hint ?? "Drag clips onto a shot type to tag them").font(BT.font(13)).foregroundStyle(BT.muted).lineLimit(1) }
+                Spacer(minLength: 4)
+                moreLink(key, clips.count)
+                countLabel(clips)
             }
             if clips.isEmpty {
-                Text("Drag clips here to tag them").font(BT.font(13)).foregroundStyle(BT.dim)
+                Text("Drag clips here to tag them with this shot type").font(BT.font(13)).foregroundStyle(BT.dim)
                     .frame(maxWidth: .infinity).padding(.vertical, 24)
                     .overlay(RoundedRectangle(cornerRadius: 10).strokeBorder(BT.border2, style: StrokeStyle(lineWidth: 1, dash: [4, 4])))
             } else {
-                LazyVGrid(columns: [GridItem(.adaptive(minimum: 74), spacing: 8)], spacing: 8) { ForEach(clips) { c in clipTile(c) } }
+                clipGrid(clips, key: key)
             }
         }
         .padding(14)
@@ -274,40 +399,14 @@ struct TextPostsView: View {
             for pr in providers {
                 _ = pr.loadObject(ofClass: NSString.self) { s, _ in
                     guard let s = s as? String, let id = UUID(uuidString: s) else { return }
-                    DispatchQueue.main.async { if let i = library.textLib.clips.firstIndex(where: { $0.id == id }) { library.textLib.clips[i].shot = shot?.id } }
+                    DispatchQueue.main.async {
+                        let ids = TPBuild.shared.selected.contains(id) && TPBuild.shared.selected.count > 1 ? TPBuild.shared.selected : [id]
+                        for i in library.textLib.clips.indices where ids.contains(library.textLib.clips[i].id) { library.textLib.clips[i].shot = shot?.id }
+                    }
                 }
             }
             return true
         }
-    }
-
-    private func clipTile(_ c: BTLibraryClip) -> some View {
-        VideoThumb(url: library.clipURL(c))
-            .frame(height: 130)
-            .clipShape(RoundedRectangle(cornerRadius: 8))
-            .overlay(alignment: .topLeading) { if c.starred { Text("★").font(BT.font(12)).foregroundStyle(BT.amber).padding(5) } }
-            .overlay(alignment: .bottomTrailing) {
-                Text(btTime(c.duration)).font(BT.font(10, .semibold)).padding(.horizontal, 4).background(Color.black.opacity(0.6)).padding(4)
-            }
-            .overlay(RoundedRectangle(cornerRadius: 8).stroke(selected.contains(c.id) ? BT.accent : .clear, lineWidth: 2))
-            .onTapGesture { if selecting { if selected.contains(c.id) { selected.remove(c.id) } else { selected.insert(c.id) } } }
-            .onDrag { NSItemProvider(object: c.id.uuidString as NSString) }
-            .contextMenu {
-                Button(c.starred ? "Unstar" : "★ Star") { update(c) { $0.starred.toggle() } }
-                Menu("Move to") {
-                    Button("Unsorted") { update(c) { $0.sectionID = nil } }
-                    ForEach(library.textLib.sections) { s in Button(s.name) { update(c) { $0.sectionID = s.id } } }
-                }
-                Menu("Shot type") {
-                    Button("None") { update(c) { $0.shot = nil } }
-                    ForEach(BTShot.all) { sh in Button((c.shot == sh.id ? "✓ " : "") + sh.name) { update(c) { $0.shot = sh.id } } }
-                }
-                Menu("Product") {
-                    Button("No product") { update(c) { $0.productKey = nil } }
-                    ForEach(library.settings.products) { p in Button(p.name) { update(c) { $0.productKey = p.key } } }
-                }
-                Button("Delete", role: .destructive) { library.textLib.clips.removeAll { $0.id == c.id } }
-            }
     }
 
     private func update(_ c: BTLibraryClip, _ change: (inout BTLibraryClip) -> Void) {
@@ -325,7 +424,14 @@ struct TextPostsView: View {
                 _ = pr.loadObject(ofClass: NSString.self) { s, _ in
                     guard let s = s as? String, let id = UUID(uuidString: s) else { return }
                     DispatchQueue.main.async {
-                        if let i = library.textLib.clips.firstIndex(where: { $0.id == id }) { library.textLib.clips[i].sectionID = section }
+                        let tp = TPBuild.shared
+                        if tp.selected.contains(id) && tp.selected.count > 1 {   // dragging one selected clip moves them all
+                            let n = tp.selected.count
+                            for i in library.textLib.clips.indices where tp.selected.contains(library.textLib.clips[i].id) { library.textLib.clips[i].sectionID = section }
+                            tp.picks = tp.picks.map { $0.filter { !tp.selected.contains($0) } }
+                            tp.selected = []
+                            Toast.shared.show("Moved \(n) clips to \(section.flatMap { s in library.textLib.sections.first { $0.id == s }?.name } ?? "Unsorted")")
+                        } else if let i = library.textLib.clips.firstIndex(where: { $0.id == id }) { library.textLib.clips[i].sectionID = section }
                     }
                 }
             }
@@ -436,7 +542,8 @@ struct PostBuilder: View {
     @State private var fwID = BTFramework.all.first?.id ?? ""
     @State private var fills: [String: String] = [:]
     @State private var productKey = ""
-    @State private var picks: [[UUID]] = []
+    @ObservedObject private var tp = TPBuild.shared
+    private var picks: [[UUID]] { get { tp.picks } nonmutating set { tp.picks = newValue } }
     @State private var texts: [String] = []
     @State private var lineIdx: [Int] = []
     @State private var caption = ""
@@ -486,7 +593,7 @@ struct PostBuilder: View {
         .padding(18)
         .background(RoundedRectangle(cornerRadius: 14).fill(Color(hex: 0x18181D)))
         .overlay(RoundedRectangle(cornerRadius: 14).stroke(BT.border))
-        .onAppear { if picks.count != (fw?.slots.count ?? 0) { reset() } }
+        .onAppear { tp.library = library; if picks.count != (fw?.slots.count ?? 0) { reset() } else { tp.slots = fw?.slots ?? [] } }
 
     }
 
@@ -501,6 +608,7 @@ struct PostBuilder: View {
     private func reset() {
         guard let fw else { return }
         picks = fw.slots.map { _ in [] }
+        tp.slots = fw.slots; tp.armed = -1
         fills = [:]; for k in ClipPool.usedKeys(fw) { fills[k] = BTFramework.fills.first { $0.key == k }?.opts.first }
         lineIdx = fw.slots.map { _ in 0 }
         texts = fw.slots.map { $0.lines.first.map { ClipPool.fill($0, fills) } ?? "" }
@@ -577,23 +685,20 @@ struct PostBuilder: View {
         .overlay(RoundedRectangle(cornerRadius: 10).stroke(BT.border))
     }
 
-    /// The + tile: add a clip from this slot's section first, or any other section.
+    /// The + tile: arm this step, then click any clip from any section to add it here (artifact .tpadd).
     private func addMenu(_ i: Int, _ slot: BTFramework.Slot) -> some View {
-        let mine = ClipPool.pool(slot, product: productKey, library: library, shotMode: shotMode)
-        return Menu {
-            if !mine.isEmpty { Section(sectionOf(slot)?.name ?? slot.section) { ForEach(mine) { c in Button(btTime(c.duration) + (c.starred ? " ★" : "")) { picks[i].append(c.id) } } } }
-            ForEach(library.textLib.sections.filter { $0.key != slot.section }) { s in
-                let cl = library.textLib.clips.filter { $0.sectionID == s.id }
-                if !cl.isEmpty { Menu(s.name) { ForEach(cl) { c in Button(btTime(c.duration) + (c.starred ? " ★" : "")) { picks[i].append(c.id) } } } }
-            }
-            if library.textLib.clips.isEmpty { Text("No clips yet: upload some on the left") }
+        let on = tp.armed == i
+        return Button {
+            tp.armed = on ? -1 : i
+            if tp.armed == i { Toast.shared.show("\(isPhone ? "Tap" : "Click") any clip to add it to \(slot.name)") }
         } label: {
-            Text("+").font(BT.font(18)).foregroundStyle(BT.dim).frame(width: 60, height: 92)
-                .overlay(RoundedRectangle(cornerRadius: 8).strokeBorder(BT.border2, style: StrokeStyle(lineWidth: 1, dash: [4, 4])))
+            Text("+").font(BT.font(18)).foregroundStyle(on ? BT.accent : BT.dim).frame(width: 60, height: 92)
+                .background(RoundedRectangle(cornerRadius: 8).fill(on ? BT.accent.opacity(0.1) : .clear))
+                .overlay(RoundedRectangle(cornerRadius: 8).strokeBorder(on ? BT.accent : BT.border2, style: StrokeStyle(lineWidth: on ? 1.5 : 1, dash: on ? [] : [4, 4])))
                 .contentShape(Rectangle())
         }
-        .menuStyle(.button).buttonStyle(.plain).menuIndicator(.hidden)
-        .help("Add a clip from \(sectionOf(slot)?.name ?? "this section") or any section")
+        .buttonStyle(.plain)
+        .help(on ? "Now click any clip, from any section, to add it here (tap again to cancel)" : "Click clips in \(sectionOf(slot)?.name ?? "this section") to add them, or tap here to add a clip from any section")
     }
 
     @ViewBuilder private var soundField: some View {
