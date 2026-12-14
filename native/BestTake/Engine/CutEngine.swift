@@ -212,11 +212,21 @@ enum CutEngine {
 
     enum Tag { case filler, retake }
 
-    static func tag(_ words: [BTWord], _ s: CutSettings) -> [Tag?] {
+    static func tag(_ words: [BTWord], _ s: CutSettings, ai: [[Int]]? = nil) -> [Tag?] {
         var fill = fillers
         if s.aggressiveFillers { fill.insert("like") }
         var tags: [Tag?] = words.map { (s.removeFillers && ($0.auto || fill.contains(norm($0.w)))) ? .filler : nil }
         guard s.bestTake else { return tags }
+        // The AI chose the exact words to cut (artifact: ai.cuts, exact): use those, plus spoken restart cues.
+        if let ai, !ai.isEmpty {
+            for r in ai where r.count == 2 {
+                let a = max(0, r[0]), b = min(words.count - 1, r[1])
+                if a <= b { for i in a...b { tags[i] = .retake } }
+            }
+            let ph = phrasesOf(words)
+            for p in ph where isCue(p.toks) { for i in p.idx { tags[i] = .retake } }
+            return tags
+        }
         var (groups, phrases, cue) = takeGroups(words)
         score(&groups, words)
         for (pi, p) in phrases.enumerated() where cue[pi] { for i in p.idx { tags[i] = .retake } }
@@ -338,11 +348,11 @@ enum CutEngine {
 
     // MARK: build
 
-    static func build(words raw: [BTWord], duration: Double, s: CutSettings, wave: [Float], voice: [UInt8]) -> [BTSegment] {
+    static func build(words raw: [BTWord], duration: Double, s: CutSettings, wave: [Float], voice: [UInt8], ai: [[Int]]? = nil) -> [BTSegment] {
         let words = raw.sorted { $0.start < $1.start }
         guard duration > 0 else { return [] }
         if words.isEmpty { return tighten([BTSegment(start: 0, end: duration)], wave: wave, words: words, s: s, voice: voice) }
-        let tags = tag(words, s)
+        let tags = tag(words, s, ai: ai)
         let pad = s.padding, minSil = s.minSilence
         var iv: [(Double, Double)] = []
         var lastKept: Int?
@@ -376,5 +386,47 @@ enum CutEngine {
         else if !segs.isEmpty { segs[segs.count - 1].end = duration }
         if segs.isEmpty { segs.append(BTSegment(start: 0, end: duration, keep: false)) }
         return tighten(segs, wave: wave, words: words, s: s, voice: voice)
+    }
+
+    // MARK: chunks for the AI (artifact: Engine.chunksOf)
+
+    struct Chunk { var id: Int; var idx: [Int]; var toks: [String]; var start: Double; var end: Double; var text: String }
+
+    /// Numbered pieces of speech for the AI. A lowercase piece right after a short pause rejoins the
+    /// one before it; a line said again with no stop in between is split into a new piece.
+    static func chunksOf(_ words: [BTWord]) -> [Chunk] {
+        struct P { var idx: [Int]; var toks: [String]; var start: Double; var end: Double; var heads: [[String]] }
+        var ph: [P] = []
+        for p in phrasesOf(words) {
+            let w0 = words[p.idx[0]].w
+            let lower = w0.first.map { $0.isLowercase } ?? false
+            if var prev = ph.last {
+                let again = prev.heads.contains { h in h.first == p.toks.first && (p.toks.count < 2 || (h.count > 1 && h[1] == p.toks[1])) }
+                if !p.restart && !again && lower && p.start - prev.end < 0.9 {
+                    prev.idx += p.idx; prev.toks += p.toks; prev.end = p.end; prev.heads.append(Array(p.toks.prefix(2)))
+                    ph[ph.count - 1] = prev
+                    continue
+                }
+            }
+            ph.append(P(idx: p.idx, toks: p.toks, start: p.start, end: p.end, heads: [Array(p.toks.prefix(2))]))
+        }
+        var fin: [(idx: [Int], toks: [String])] = []
+        for p in ph {
+            var s0 = 0
+            var k = 2
+            while k + 1 < p.toks.count {
+                let third = (s0 + 2 < p.toks.count && k + 2 < p.toks.count) ? p.toks[k + 2] == p.toks[s0 + 2] : true
+                if k - s0 >= 2 && p.toks[k] == p.toks[s0] && p.toks[k + 1] == p.toks[s0 + 1] && third {
+                    fin.append((Array(p.idx[s0..<k]), Array(p.toks[s0..<k]))); s0 = k
+                }
+                k += 1
+            }
+            fin.append((Array(p.idx[s0...]), Array(p.toks[s0...])))
+        }
+        return fin.enumerated().filter { !$0.element.idx.isEmpty }.enumerated().map { n, e in
+            let (idx, toks) = e.element
+            return Chunk(id: n, idx: idx, toks: toks, start: words[idx[0]].start, end: words[idx[idx.count - 1]].end,
+                         text: idx.map { words[$0].w }.joined(separator: " "))
+        }
     }
 }

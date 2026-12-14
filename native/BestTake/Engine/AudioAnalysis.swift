@@ -165,10 +165,18 @@ enum CutPipeline {
         let voice = AudioAnalysis.voicing(s16)
         progress(0.08)
         let raw = try await Transcriber.words(url, duration: p.sourceDuration) { f in progress(0.08 + 0.85 * f) }
-        let words = CutEngine.prepare(raw, env: env)
+        var words = CutEngine.prepare(raw, env: env)
+        // AI (artifact: claudeFixWords + claudeEdit): Claude → Apple Intelligence → rules
+        progress(0.94)
+        let offline = library.settings.aiOffline
+        let fixedBy = await AIService.fixWords(&words, offlineOK: offline)
+        progress(0.97)
+        let ai = p.cut.bestTake ? await AIService.edit(words, offlineOK: offline) : nil
+        p.aiCuts = ai?.cuts
+        p.aiBy = (ai?.by ?? fixedBy)?.rawValue
         p.words = words
         p.waveform = wave
-        p.segments = CutEngine.build(words: words, duration: p.sourceDuration, s: p.cut, wave: wave, voice: voice)
+        p.segments = CutEngine.build(words: words, duration: p.sourceDuration, s: p.cut, wave: wave, voice: voice, ai: p.aiCuts)
         p.baseline = p.segments
         Learning.apply(to: &p, library.settings.learn)   // your usual trims, speed, captions
         p.status = "ready"

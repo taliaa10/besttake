@@ -15,6 +15,7 @@ struct TextPostsView: View {
     @State private var askingNewSection = false
     @State private var uploadTarget: UUID?? = nil  // .some(nil) = Unsorted
     @State private var uploading = false
+    @State private var importingWeb = false
     @State private var making = false
     @AppStorage("tpLibMode") private var libMode = "sections"
 
@@ -30,6 +31,12 @@ struct TextPostsView: View {
                 }
             }
         }
+        .background(EmptyView().fileImporter(isPresented: $importingWeb, allowedContentTypes: [.folder]) { r in
+            if case .success(let url) = r {
+                Toast.shared.show("Importing your clip library…")
+                library.importWebLibrary(from: url) { msg in Toast.shared.show(msg) }
+            }
+        })
         .fileImporter(isPresented: $uploading, allowedContentTypes: [.movie, .video, .mpeg4Movie, .quickTimeMovie], allowsMultipleSelection: true) { r in
             if case .success(let urls) = r { library.importClips(urls, section: uploadTarget ?? nil) }
         }
@@ -134,6 +141,8 @@ struct TextPostsView: View {
                     Button(selecting ? "Done" : "Select") { selecting.toggle(); selected = [] }.buttonStyle(BTButtonStyle(small: true))
                         .help("Select several clips")
                     Button("+ New section") { newSection() }.buttonStyle(BTButtonStyle(small: true))
+                    Button("Import from web app") { importingWeb = true }.buttonStyle(BTButtonStyle(small: true))
+                        .help("Pick Documents › BestTake Library Export (made by Export to native app in the web app)")
                 }
             }
             if isPhone {

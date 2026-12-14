@@ -26,7 +26,7 @@ struct BTSettings: Codable, Equatable {
         tpDailyN = v(.tpDailyN, 1); tpDailyProduct = v(.tpDailyProduct, ""); tpDailyBtns = v(.tpDailyBtns, []); tpStarFirst = v(.tpStarFirst, true)
         learn = v(.learn, BTLearned()); renderQuality = v(.renderQuality, "high")
         tpSounds = v(.tpSounds, BTTikTokSound.defaults); tpSoundLast = v(.tpSoundLast, [:]); brandTags = v(.brandTags, [:]); showcaseSyncedAt = v(.showcaseSyncedAt, nil); uploadTest = v(.uploadTest, false)
-        dailyGoal = v(.dailyGoal, 0)
+        dailyGoal = v(.dailyGoal, 0); aiOffline = v(.aiOffline, true)
     }
     var products: [BTProduct] = []
     var usualHashtags: String = ""
@@ -51,6 +51,7 @@ struct BTSettings: Codable, Equatable {
     var brandTags: [String: String] = [:]   // hashtags added to every video for a brand
     var showcaseSyncedAt: Date?
     var uploadTest = false                // uploader posts privately with no product
+    var aiOffline = true                  // use Apple Intelligence when Claude can't be reached
     var dailyGoal = 0                     // Today: videos to approve a day (0 = not set)
     var tiktokSounds: [String] = []       // "Sound to add in TikTok" names
     var exportHeight: Int = 1920          // Resolution: 1080×1920 (or 720×1280, 2160×3840)
@@ -151,6 +152,8 @@ struct BTProject: Codable, Identifiable, Equatable {
     var segments: [BTSegment] = []
     var baseline: [BTSegment] = []    // what the AI cut, before your edits
     var words: [BTWord] = []
+    var aiCuts: [[Int]]?              // word ranges the AI cut as retakes ([first, last]); nil = rules only
+    var aiBy: String?                 // "claude" · "apple" · nil
     var waveform: [Float] = []        // peaks, 50 per second
     var cut = CutSettings()
     var texts: [BTTextOverlay] = []
@@ -174,6 +177,7 @@ struct BTProject: Codable, Identifiable, Equatable {
         kind = v(.kind, .talkingHead); sourceFile = v(.sourceFile, "source.mov"); sourceDuration = v(.sourceDuration, 0)
         fromPhone = v(.fromPhone, false); isDemo = v(.isDemo, false); status = v(.status, "ready"); progress = v(.progress, 0); error = v(.error, nil)
         segments = v(.segments, []); baseline = v(.baseline, []); words = v(.words, []); waveform = v(.waveform, [])
+        aiCuts = v(.aiCuts, nil); aiBy = v(.aiBy, nil)
         cut = v(.cut, CutSettings()); texts = v(.texts, []); images = v(.images, []); stickers = v(.stickers, []); tpBase = v(.tpBase, nil); sounds = v(.sounds, []); effects = v(.effects, [])
         captions = v(.captions, BTCaptions()); frameChosen = v(.frameChosen, false); fill = frameChosen ? v(.fill, false) : false; overlapAudio = v(.overlapAudio, true); review = v(.review, BTReview())
     }
@@ -263,6 +267,8 @@ struct BTLibraryClip: Codable, Identifiable, Equatable {
     var shot: String?                 // shot type tag (Shot types view)
     var duration: Double = 0
     var added = Date()
+    var name: String?                 // clip name (from the web app import)
+    var sourceID: String?             // the web app's clip id, so importing twice doesn't duplicate
 }
 
 struct BTTextLibrary: Codable, Equatable {

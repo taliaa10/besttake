@@ -213,6 +213,80 @@ final class Library: ObservableObject {
 
     func clipURL(_ c: BTLibraryClip) -> URL { clipsDir.appendingPathComponent(c.file) }
 
+    // MARK: Import the web app's clip library (artifact: Text posts › Export to native app)
+
+    private struct WebLibrary: Decodable {
+        struct Section: Decodable { let id: String; let name: String; let color: String?; let hint: String? }
+        struct Clip: Decodable {
+            let id: String; let file: String; let name: String?; let section: String?; let shot: String?
+            let product: String?; let productName: String?; let productBrand: String?; let starred: Bool?
+            let dur: Double?; let added: Double?
+        }
+        let sections: [Section]
+        let clips: [Clip]
+    }
+
+    /// Reads Documents › BestTake Library Export (library.json + clips/) and adds every clip to the
+    /// matching section, creating any section you made in the web app. Clips already imported are skipped.
+    func importWebLibrary(from folder: URL, done: @escaping (String) -> Void) {
+        io.async {
+            let scoped = folder.startAccessingSecurityScopedResource()
+            defer { if scoped { folder.stopAccessingSecurityScopedResource() } }
+            guard let data = try? Data(contentsOf: folder.appendingPathComponent("library.json")),
+                  let web = try? JSONDecoder().decode(WebLibrary.self, from: data) else {
+                DispatchQueue.main.async { done("That folder has no library.json. Pick “BestTake Library Export” in Documents.") }
+                return
+            }
+            let already = Set(DispatchQueue.main.sync { self.textLib.clips.compactMap(\.sourceID) })
+            var copied: [(WebLibrary.Clip, String, Double)] = []
+            var missing = 0
+            for c in web.clips where !already.contains(c.id) {
+                let src = folder.appendingPathComponent("clips").appendingPathComponent(c.file)
+                let ext = src.pathExtension.isEmpty ? "mov" : src.pathExtension.lowercased()
+                let name = UUID().uuidString + "." + ext
+                let dest = self.clipsDir.appendingPathComponent(name)
+                if (try? FileManager.default.copyItem(at: src, to: dest)) != nil {
+                    copied.append((c, name, (c.dur ?? 0) > 0 ? c.dur! : Library.duration(of: dest)))
+                } else { missing += 1 }
+            }
+            DispatchQueue.main.async {
+                var lib = self.textLib
+                // sections: match by key (before / reveal / broll) or name, else create
+                var map: [String: UUID] = [:]
+                for ws in web.sections {
+                    if let hit = lib.sections.first(where: { $0.key == ws.id || $0.name.lowercased() == ws.name.lowercased() }) {
+                        map[ws.id] = hit.id
+                    } else {
+                        let hex = UInt32((ws.color ?? "#8A8A99").replacingOccurrences(of: "#", with: ""), radix: 16) ?? 0x8A8A99
+                        let ns = BTClipSection(key: ws.id, name: ws.name, hint: ws.hint ?? "", colorHex: hex)
+                        lib.sections.append(ns)
+                        map[ws.id] = ns.id
+                    }
+                }
+                let products = self.settings.products
+                for (c, file, dur) in copied {
+                    let pk: String? = {
+                        guard let k = c.product, !k.isEmpty else { return nil }
+                        if products.contains(where: { $0.key == k }) { return k }
+                        return products.first(where: { $0.name.lowercased() == (c.productName ?? "").lowercased() && !$0.name.isEmpty })?.key
+                    }()
+                    var clip = BTLibraryClip(file: file, sectionID: c.section.flatMap { map[$0] }, duration: dur)
+                    clip.productKey = pk
+                    clip.starred = c.starred ?? false
+                    clip.shot = (c.shot ?? "").isEmpty ? nil : c.shot
+                    clip.name = c.name
+                    clip.sourceID = c.id
+                    if let a = c.added, a > 0 { clip.added = Date(timeIntervalSince1970: a / 1000) }
+                    lib.clips.append(clip)
+                }
+                self.textLib = lib
+                let skipped = web.clips.count - copied.count - missing
+                done("Imported \(copied.count) clip\(copied.count == 1 ? "" : "s") into \(web.sections.count) sections"
+                     + (skipped > 0 ? " · \(skipped) already here" : "") + (missing > 0 ? " · \(missing) missing" : ""))
+            }
+        }
+    }
+
     static func duration(of url: URL) -> Double {
         let asset = AVURLAsset(url: url)
         let d = CMTimeGetSeconds(asset.duration)

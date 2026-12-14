@@ -8,6 +8,9 @@ struct ProductsSettingsView: View {
     private func dismiss() { Modals.shared.products = false }
     @State private var find = ""
     @State private var draft = BTProduct()
+    @State private var aiKey = ""
+    @State private var hasKey = AIService.apiKey != nil
+    @State private var aiStatus = ""
     @State private var adding = false
     @State private var namesText = ""
     @State private var pickingFolder = false
@@ -19,6 +22,34 @@ struct ProductsSettingsView: View {
     @State private var pickingUploader = false
     @State private var inboxName = Bookmark.inbox.resolve()?.lastPathComponent
     @State private var uploaderName = Bookmark.uploader.resolve()?.path
+
+    /// AI for the cut: Claude (your Anthropic API key, kept in this device's Keychain), Apple Intelligence as the backup.
+    private var aiBox: some View {
+        VStack(alignment: .leading, spacing: 8) {
+            Eyebrow("AI for the cut")
+            Text("Claude fixes misheard words and picks your best takes, like the web app. Get a key at console.anthropic.com › API keys. It's saved only in this device's Keychain (add it on each device).")
+                .font(BT.font(12)).foregroundStyle(BT.muted).fixedSize(horizontal: false, vertical: true)
+            HStack(spacing: 8) {
+                SecureField(hasKey ? "Key saved · paste a new one to replace it" : "Paste your Claude API key (sk-ant-…)", text: $aiKey).btInput()
+                Button("Save") {
+                    AIService.setAPIKey(aiKey); aiKey = ""; hasKey = AIService.apiKey != nil
+                    aiStatus = hasKey ? "Saved. Testing…" : ""
+                    if hasKey { Task { aiStatus = await AIService.test() } }
+                }
+                .buttonStyle(BTButtonStyle(kind: .primary, small: true)).disabled(aiKey.trimmingCharacters(in: .whitespaces).isEmpty)
+                if hasKey {
+                    Button("Test") { aiStatus = "Testing…"; Task { aiStatus = await AIService.test() } }.buttonStyle(BTButtonStyle(small: true))
+                    Button("Remove") { AIService.setAPIKey(nil); hasKey = false; aiStatus = "Key removed" }.buttonStyle(BTButtonStyle(kind: .danger, small: true))
+                }
+            }
+            BTCheck(label: "When Claude can't be reached, use Apple Intelligence on this device", isOn: $library.settings.aiOffline, small: true)
+            Text(aiStatus.isEmpty
+                 ? (hasKey ? "Claude is on for new cuts and Re-cut." : "No key: cuts use the built-in rules\(AIService.appleAvailable && library.settings.aiOffline ? " + Apple Intelligence" : "").")
+                    + (AIService.appleAvailable ? "" : " Apple Intelligence isn't available on this device.")
+                 : aiStatus)
+                .font(BT.font(12)).foregroundStyle(aiStatus.contains("✓") ? BT.green : BT.muted)
+        }
+    }
 
     var body: some View {
         VStack(alignment: .leading, spacing: 0) {
@@ -54,6 +85,8 @@ struct ProductsSettingsView: View {
                     Rectangle().fill(BT.border).frame(height: 1)
                     videoQuality
                     addForm
+                    Rectangle().fill(BT.border).frame(height: 1)
+                    aiBox
                     Rectangle().fill(BT.border).frame(height: 1)
                     VStack(alignment: .leading, spacing: 8) {
                         Eyebrow("Content folder")
