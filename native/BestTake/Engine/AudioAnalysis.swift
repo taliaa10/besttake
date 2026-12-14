@@ -164,7 +164,14 @@ enum CutPipeline {
         let env = AudioAnalysis.envelope(s16, rate: 100)
         let voice = AudioAnalysis.voicing(s16)
         progress(0.08)
-        let raw = try await Transcriber.words(url, duration: p.sourceDuration) { f in progress(0.08 + 0.85 * f) }
+        // Whisper on this device (best words + timings); Apple's recognizer if Whisper isn't ready or fails
+        let raw: [BTWord]
+        if let w = try? await WhisperTranscriber.shared.words(samples: s16), !w.isEmpty {
+            raw = w
+            progress(0.93)
+        } else {
+            raw = try await Transcriber.words(url, duration: p.sourceDuration) { f in progress(0.08 + 0.85 * f) }
+        }
         var words = CutEngine.prepare(raw, env: env)
         // AI (artifact: claudeFixWords + claudeEdit): Claude → Apple Intelligence → rules
         progress(0.94)
