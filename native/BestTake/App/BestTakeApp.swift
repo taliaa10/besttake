@@ -135,33 +135,7 @@ struct BTRootView: View {
     }
 
     /// iPhone: floating bar at the bottom (Talking · Record · Text), like Cut AI's.
-    private var bottomBar: some View {
-        HStack(spacing: 4) {
-            ForEach(HomeTab.available) { t in
-                Button { withAnimation(.easeOut(duration: 0.18)) { nav.tab = t } } label: {
-                    VStack(spacing: 4) {
-                        Image(systemName: tab == t && t == .record ? "record.circle.fill" : t.icon)
-                            .font(.system(size: t == .record ? 24 : 20, weight: .semibold))
-                            .frame(height: 26)
-                        Text(t.short).font(BT.font(11.5, .semibold))
-                    }
-                    .foregroundStyle(tab == t ? BT.accent : Color(hex: 0xA7A7B3))
-                    .frame(maxWidth: .infinity).frame(height: 58)
-                    .background(Capsule().fill(tab == t ? Color.white.opacity(0.08) : .clear))
-                    .contentShape(Rectangle())
-                }
-                .buttonStyle(.plain)
-                .accessibilityLabel(t.rawValue)
-                .accessibilityAddTraits(tab == t ? .isSelected : [])
-            }
-        }
-        .padding(6)
-        .background(Capsule().fill(.ultraThinMaterial).environment(\.colorScheme, .dark))
-        .background(Capsule().fill(Color(hex: 0x141418).opacity(0.85)))
-        .overlay(Capsule().stroke(Color.white.opacity(0.09)))
-        .shadow(color: .black.opacity(0.4), radius: 14, y: 6)
-        .padding(.horizontal, 22).padding(.bottom, 4)
-    }
+    private var bottomBar: some View { BottomBar(nav: nav) }
 
     /// .hometabs: full-width segmented tabs (Mac).
     private var tabs: some View {
@@ -211,3 +185,75 @@ struct RecordHome: View {
     }
 }
 #endif
+
+
+/// iPhone bottom bar, like Instagram's: the highlight slides to the tab you tap, and you can drag it
+/// across the bar (the screen switches when you let go). The screen itself switches instantly, no fade.
+struct BottomBar: View {
+    @ObservedObject var nav: HomeNav
+    @State private var dragX: CGFloat?          // highlight's left edge while dragging
+    @State private var hover: HomeTab?          // tab under the finger while dragging
+    @State private var shown: HomeTab?          // where the highlight sits (slides on its own)
+    private let tabs = HomeTab.available
+    private let pad: CGFloat = 5, h: CGFloat = 50
+
+    var body: some View {
+        GeometryReader { g in
+            let w = (g.size.width - pad * 2) / CGFloat(tabs.count)
+            let idx = CGFloat(tabs.firstIndex(of: shown ?? nav.tab) ?? 0)
+            let lit = hover ?? nav.tab
+            ZStack(alignment: .leading) {
+                Capsule().fill(Color.white.opacity(0.10))
+                    .frame(width: w, height: h)
+                    .offset(x: pad + (dragX ?? idx * w))
+                HStack(spacing: 0) {
+                    ForEach(tabs) { t in
+                        Button { select(t) } label: {
+                            VStack(spacing: 3) {
+                                Image(systemName: lit == t && t == .record ? "record.circle.fill" : t.icon)
+                                    .font(.system(size: t == .record ? 21 : 18, weight: .semibold))
+                                    .frame(height: 22)
+                                Text(t.short).font(BT.font(10.5, .semibold))
+                            }
+                            .foregroundStyle(lit == t ? BT.accent : Color(hex: 0xA7A7B3))
+                            .frame(width: w, height: h)
+                            .contentShape(Rectangle())
+                        }
+                        .buttonStyle(.plain)
+                        .accessibilityLabel(t.rawValue)
+                        .accessibilityAddTraits(nav.tab == t ? .isSelected : [])
+                    }
+                }
+                .padding(.horizontal, pad)
+            }
+            .frame(height: h + pad * 2)
+            .contentShape(Capsule())
+            .simultaneousGesture(
+                DragGesture(minimumDistance: 6)
+                    .onChanged { v in
+                        let x = min(max(0, v.location.x - pad - w / 2), w * CGFloat(tabs.count - 1))
+                        dragX = x
+                        hover = tabs[min(tabs.count - 1, max(0, Int((x + w / 2) / w)))]
+                    }
+                    .onEnded { _ in
+                        let hv = hover
+                        withAnimation(.spring(response: 0.32, dampingFraction: 0.82)) { dragX = nil; if let hv { shown = hv } }
+                        hover = nil
+                        if let hv { nav.tab = hv }
+                    }
+            )
+        }
+        .frame(height: h + pad * 2)
+        .background(Capsule().fill(.ultraThinMaterial).environment(\.colorScheme, .dark))
+        .background(Capsule().fill(Color(hex: 0x141418).opacity(0.85)))
+        .overlay(Capsule().stroke(Color.white.opacity(0.09)))
+        .shadow(color: .black.opacity(0.4), radius: 12, y: 5)
+        .padding(.horizontal, 26).padding(.bottom, 2)
+        .onChange(of: nav.tab) { if shown != nav.tab { withAnimation(.spring(response: 0.32, dampingFraction: 0.82)) { shown = nav.tab } } }
+    }
+
+    private func select(_ t: HomeTab) {
+        withAnimation(.spring(response: 0.32, dampingFraction: 0.82)) { shown = t }   // only the highlight slides
+        nav.tab = t                                                                  // the screen swaps instantly
+    }
+}
