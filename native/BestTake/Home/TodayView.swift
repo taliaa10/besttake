@@ -287,7 +287,7 @@ struct TodayView: View {
                                 HStack(alignment: .top, spacing: 28) {
                                     ReviewStage(project: p, autoplay: false, tiktokView: false).id(p.id)
                                         .frame(width: playerW, height: playerH)
-                                    ScrollView { details(p) }.frame(maxHeight: playerH)
+                                    details(p)
                                 }
                             }
                             VStack(alignment: .leading, spacing: 8) {
