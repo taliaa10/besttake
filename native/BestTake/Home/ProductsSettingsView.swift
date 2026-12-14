@@ -61,6 +61,9 @@ struct ProductsSettingsView: View {
             .padding(22).padding(.bottom, -8)
             ScrollView {
                 VStack(alignment: .leading, spacing: 18) {
+                    // Products: folded away by default so settings aren't one endless list
+                    BTCollapse(title: "Products", state: "\(library.settings.products.count)", open: false) {
+                    VStack(alignment: .leading, spacing: 18) {
                     HStack(spacing: 10) {
                         TextField("Search your products…", text: $find).btInput()
                         Button("Sync TikTok showcase") { syncShowcase() }.buttonStyle(BTButtonStyle(kind: .primary, small: true))
@@ -81,6 +84,8 @@ struct ProductsSettingsView: View {
                             Button("Import sheet") { importing = true }.buttonStyle(BTButtonStyle(small: true))
                         }
                         Text(importMsg.isEmpty ? "Add lots of products at once: fill in the sheet, save as CSV, import." : importMsg).font(BT.font(12)).foregroundStyle(BT.muted)
+                    }
+                    }
                     }
                     Rectangle().fill(BT.border).frame(height: 1)
                     videoQuality
@@ -202,14 +207,16 @@ struct ProductsSettingsView: View {
     @ViewBuilder private var brandTags: some View {
         let brands = Array(Set(library.settings.products.map(\.brand).filter { !$0.isEmpty })).sorted()
         if !brands.isEmpty {
+            BTCollapse(title: "Brand hashtags", state: "\(brands.count) brand\(brands.count == 1 ? "" : "s")", open: false) {
             VStack(alignment: .leading, spacing: 8) {
-                Eyebrow("Brand hashtags (added to every video for that brand)")
+                Text("Added to every video for that brand.").font(BT.font(12)).foregroundStyle(BT.muted)
                 ForEach(brands, id: \.self) { b in
                     HStack(spacing: 10) {
                         Text(b).font(BT.font(13)).frame(width: 140, alignment: .leading)
                         TextField("#brandtag", text: Binding(get: { library.settings.brandTags[b] ?? "" }, set: { library.settings.brandTags[b] = $0 })).btField()
                     }
                 }
+            }
             }
         }
     }
