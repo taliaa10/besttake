@@ -6,6 +6,12 @@ Owner: Lia (not a developer; gives direction). Explain changes in plain words.
 - The **Claude artifact** is the live web app and the feature blueprint. `artifact/` is a synced copy of it.
 - The **native apps** (`native/`, SwiftUI, Mac + iPhone) must have every feature in the artifact unless FEATURES.md marks it "web only".
 
+## Two editors: Claude and ChatGPT (Codex)
+Lia also edits the app with ChatGPT, straight in her Mac folder `~/Documents/BestTake/BestTake` (not via GitHub).
+- BEFORE changing anything: compare the Mac folder with the repo (hash every file). Any file that differs is ChatGPT's newer work: copy it into the repo and commit "Sync from Mac folder: …" first.
+- When deploying: copy ONLY the files you changed into the Mac folder. Never copy the whole folder over it (that erased ChatGPT's recording preview / save-to-drafts once).
+- Right before copying, check those files haven't changed on the Mac since your sync. If they have, merge first.
+
 ## Before you change anything
 1. `git pull` and read the history since your last session (`git log`, `git diff`).
 2. Read `FEATURES.md` for what's new and what isn't ported yet.
