@@ -16,7 +16,7 @@ struct TalkingHeadsView: View {
     @State private var photoItems: [PhotosPickerItem] = []
     #endif
 
-    private var heads: [BTProject] { library.projects }
+    private var heads: [BTProject] { library.projects.filter { !$0.isDemo } }
 
     var body: some View {
         VStack(alignment: .leading, spacing: 18) {
@@ -128,7 +128,11 @@ struct TalkingHeadsView: View {
                     [("Back to review", false, { var q = p; q.review.approved = false; library.save(q) })]
                 }
                 if !editing.isEmpty {
-                    section("Editing", editing, tone: .plain, hint: nil, empty: nil) { _ in [] }
+                    section("Editing", editing, tone: .plain, hint: nil, empty: nil) { p in
+                        (p.status == "error" || p.status == "stopped")
+                            ? [("Try again", false, { library.enqueue(p.id) })]
+                            : [("Stop", false, { library.stop(p.id) })]
+                    }
                 }
                 section("Exported to TikTok", exported, tone: .green, hint: nil, empty: nil) { p in
                     [("Archive", false, { var q = p; q.review.archived = true; library.save(q) })]
@@ -192,7 +196,7 @@ struct ProjectCard: View {
                 FlowChips(chips: chips)
                 Spacer(minLength: 0)
                 HStack(spacing: 8) {
-                    Button("Open", action: open).buttonStyle(BTButtonStyle(small: true))
+                    if project.status == "ready" { Button("Open", action: open).buttonStyle(BTButtonStyle(small: true)) }
                     ForEach(Array(buttons.enumerated()), id: \.offset) { _, b in
                         Button(b.0, action: b.2).buttonStyle(BTButtonStyle(kind: b.1 ? .primary : .normal, small: true))
                     }
@@ -210,7 +214,7 @@ struct ProjectCard: View {
             .buttonStyle(.plain).padding(6).accessibilityLabel("Delete project")
         }
         .contentShape(Rectangle())
-        .onTapGesture(perform: open)
+        .onTapGesture { project.status == "ready" ? open() : Toast.shared.show("Still cutting… it opens when the AI cut is done") }
         .confirmationDialog("Delete \(project.name)?", isPresented: $confirmDelete) {
             Button("Delete", role: .destructive) { library.delete(project) }
         }
@@ -224,6 +228,13 @@ struct ProjectCard: View {
         if tags > 0 { c.append(("+\(tags) campaign tag\(tags > 1 ? "s" : "")", .plain)) }
         if project.fromPhone { c.append(("From iPhone", .plain)) }
         c.append((btTime(project.cutDuration), .plain))
+        switch project.status {
+        case "queued": c.insert(("Waiting…", .plain), at: 0)
+        case "cutting": c.insert(("AI cut \(Int(project.progress * 100))%", .ok), at: 0)
+        case "error": c.insert(("Couldn't cut: \(project.error ?? "error")", .warn), at: 0)
+        case "stopped": c.insert(("Stopped", .warn), at: 0)
+        default: break
+        }
         return c
     }
 }

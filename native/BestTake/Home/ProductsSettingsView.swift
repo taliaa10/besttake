@@ -1,4 +1,5 @@
 import SwiftUI
+import UniformTypeIdentifiers
 
 /// Products & settings (artifact: the products modal).
 struct ProductsSettingsView: View {
@@ -8,6 +9,8 @@ struct ProductsSettingsView: View {
     @State private var draft = BTProduct()
     @State private var adding = false
     @State private var namesText = ""
+    @State private var pickingFolder = false
+    @State private var folderName = ExportFolder.resolve()?.lastPathComponent
 
     var body: some View {
         VStack(spacing: 0) {
@@ -29,6 +32,17 @@ struct ProductsSettingsView: View {
                         ForEach(filtered) { p in productRow(p) }
                     }
                     addForm
+                    VStack(alignment: .leading, spacing: 8) {
+                        Eyebrow("Content folder")
+                        HStack {
+                            Text(folderName.map { "\($0) › <Brand> › Approved" } ?? "iCloud Drive › BestTake › Exports (default)")
+                                .font(BT.font(13)).foregroundStyle(folderName == nil ? BT.muted : BT.text).lineLimit(1)
+                            Spacer()
+                            if folderName != nil { Button("Reset") { ExportFolder.clear(); folderName = nil }.buttonStyle(BTButtonStyle(small: true)) }
+                            Button("Choose") { pickingFolder = true }.buttonStyle(BTButtonStyle(small: true))
+                        }
+                        Text("Where exports go. Pick your iCloud Drive › Content folder so your TikTok draft uploader finds them.").font(BT.font(12)).foregroundStyle(BT.muted)
+                    }
                     VStack(alignment: .leading, spacing: 8) {
                         Eyebrow("Button names to pick from")
                         TextEditor(text: $namesText).font(BT.font(13)).frame(height: 120).scrollContentBackground(.hidden).btField()
@@ -57,6 +71,9 @@ struct ProductsSettingsView: View {
         .foregroundStyle(BT.text)
         .frame(minWidth: isPhone ? nil : 560, minHeight: isPhone ? nil : 640)
         .onAppear { namesText = library.settings.linkNames.joined(separator: "\n") }
+        .fileImporter(isPresented: $pickingFolder, allowedContentTypes: [.folder]) { r in
+            if case .success(let u) = r { ExportFolder.set(u); folderName = u.lastPathComponent }
+        }
         .preferredColorScheme(.dark)
     }
 

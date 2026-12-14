@@ -34,7 +34,7 @@ final class Library: ObservableObject {
                 r = c.appendingPathComponent("Documents/BestTake", isDirectory: true)
                 cloud = true
             }
-            for sub in ["", "Projects", "Clips", "Exports"] {
+            for sub in ["", "Projects", "Clips", "Exports", "Sounds"] {
                 try? fm.createDirectory(at: r.appendingPathComponent(sub, isDirectory: true), withIntermediateDirectories: true)
             }
             DispatchQueue.main.async {
@@ -49,6 +49,7 @@ final class Library: ObservableObject {
     var projectsDir: URL { root.appendingPathComponent("Projects", isDirectory: true) }
     var clipsDir: URL { root.appendingPathComponent("Clips", isDirectory: true) }
     var exportsDir: URL { root.appendingPathComponent("Exports", isDirectory: true) }
+    var soundsDir: URL { root.appendingPathComponent("Sounds", isDirectory: true) }
     func folder(_ p: BTProject) -> URL { projectsDir.appendingPathComponent(p.id.uuidString, isDirectory: true) }
     func videoURL(_ p: BTProject) -> URL { folder(p).appendingPathComponent(p.sourceFile) }
 
@@ -76,7 +77,9 @@ final class Library: ObservableObject {
                 let before = Set(self.projects.map(\.id))
                 let added = list.filter { !before.contains($0.id) && $0.fromPhone }.count
                 if self.loaded && added > 0 { self.newFromPhone += added }
+                let firstLoad = !self.loaded
                 if self.projects != list { self.projects = list }
+                if firstLoad { for p in list where p.status == "queued" || p.status == "cutting" { self.enqueue(p.id) } }
                 if let s, s != self.settings { self.settings = s }
                 if let t, t != self.textLib { self.textLib = t }
                 self.loaded = true
@@ -177,9 +180,13 @@ final class Library: ObservableObject {
         let dur = Library.duration(of: dest)
         p.sourceDuration = dur
         p.segments = [BTSegment(start: 0, end: dur)]
+        p.status = "queued"
         let data = try JSONEncoder().encode(p)
         try data.write(to: dir.appendingPathComponent("project.json"), options: .atomic)
-        DispatchQueue.main.async { self.projects.insert(p, at: 0) }
+        DispatchQueue.main.async {
+            self.projects.insert(p, at: 0)
+            self.enqueue(p.id)
+        }
         return p
     }
 
@@ -219,4 +226,115 @@ final class Library: ObservableObject {
     func noteProductUse(_ key: String) { settings.productUse[key, default: 0] += 1 }
 
     func clearNewFromPhone() { newFromPhone = 0 }
+
+    /// Demo editor: a 9-second Before → Reveal → B-roll post to try anything on (artifact: Demo editor).
+    func demoProject() -> UUID? {
+        if let d = projects.first(where: { $0.isDemo }) { return d.id }
+        guard let src = Bundle.main.url(forResource: "demo", withExtension: "mp4") else { return nil }
+        var p = BTProject(name: "Demo (try anything)", sourceFile: "source.mp4")
+        p.isDemo = true
+        p.kind = .textPost
+        do {
+            try FileManager.default.createDirectory(at: folder(p), withIntermediateDirectories: true)
+            try FileManager.default.copyItem(at: src, to: videoURL(p))
+        } catch { return nil }
+        p.sourceDuration = Library.duration(of: videoURL(p))
+        let third = p.sourceDuration / 3
+        p.segments = (0..<3).map { BTSegment(start: Double($0) * third, end: Double($0 + 1) * third) }
+        p.texts = [BTTextOverlay(text: "POV: testing on my phone", start: 0, end: third * 1.2),
+                   BTTextOverlay(text: "it actually works", start: third * 1.2, end: p.sourceDuration)]
+        save(p)
+        return p.id
+    }
+
+    // MARK: AI cut queue (one video at a time, like the artifact's batch queue)
+
+    private var queue: [UUID] = []
+    private var busy = false
+    private var stopped = Set<UUID>()
+
+    func enqueue(_ id: UUID) {
+        stopped.remove(id)
+        if !queue.contains(id) { queue.append(id) }
+        if var p = projects.first(where: { $0.id == id }), p.status != "cutting" { p.status = "queued"; p.error = nil; save(p) }
+        runQueue()
+    }
+
+    func stop(_ id: UUID) {
+        stopped.insert(id)
+        queue.removeAll { $0 == id }
+        if var p = projects.first(where: { $0.id == id }) { p.status = "stopped"; p.progress = 0; save(p) }
+        Toast.shared.show("Stopped")
+    }
+
+    private func runQueue() {
+        guard !busy, !queue.isEmpty else { return }
+        busy = true
+        let id = queue.removeFirst()
+        guard var p = projects.first(where: { $0.id == id }) else { busy = false; runQueue(); return }
+        p.status = "cutting"; p.progress = 0.02
+        save(p)
+        Task {
+            do {
+                let done = try await CutPipeline.run(p, library: self) { f in
+                    DispatchQueue.main.async {
+                        if let i = self.projects.firstIndex(where: { $0.id == id }), !self.stopped.contains(id) { self.projects[i].progress = f }
+                    }
+                }
+                await MainActor.run { if !self.stopped.contains(id) { self.save(done) } }
+            } catch {
+                await MainActor.run {
+                    if var q = self.projects.first(where: { $0.id == id }), !self.stopped.contains(id) {
+                        q.status = "error"; q.error = error.localizedDescription; q.progress = 0; self.save(q)
+                    }
+                }
+            }
+            await MainActor.run { self.busy = false; self.runQueue() }
+        }
+    }
+
+    // MARK: Sounds library
+
+    private static let starterList: [(String, String, Double)] = [
+        ("riser", "Riser", 2.0), ("whoosh", "Whoosh", 0.6), ("ding", "Ding", 0.9), ("chaching", "Cha-ching", 1.0),
+        ("pop", "Pop", 0.25), ("boom", "Boom", 1.4), ("scratch", "Record scratch", 0.8), ("swish", "Swish in", 0.5),
+    ]
+    static let starterSounds: [BTSoundItem] = starterList.map { BTSoundItem(id: "st-" + $0.0, name: $0.1, file: $0.0 + ".wav", duration: $0.2, starter: true) }
+
+    func soundURL(_ s: BTSoundItem) -> URL? {
+        if s.starter { return Bundle.main.url(forResource: (s.file as NSString).deletingPathExtension, withExtension: "wav") }
+        return soundsDir.appendingPathComponent(s.file)
+    }
+
+    func soundItem(_ id: String) -> BTSoundItem? {
+        Library.starterSounds.first { $0.id == id } ?? settings.sounds.first { $0.id == id }
+    }
+
+    func importSounds(_ urls: [URL]) {
+        io.async {
+            var added: [BTSoundItem] = []
+            for u in urls {
+                let scoped = u.startAccessingSecurityScopedResource()
+                defer { if scoped { u.stopAccessingSecurityScopedResource() } }
+                let id = "u" + UUID().uuidString.prefix(8)
+                let name = id + "." + (u.pathExtension.isEmpty ? "m4a" : u.pathExtension.lowercased())
+                let dest = self.soundsDir.appendingPathComponent(name)
+                if (try? FileManager.default.copyItem(at: u, to: dest)) != nil {
+                    added.append(BTSoundItem(id: id, name: (u.lastPathComponent as NSString).deletingPathExtension, file: name, duration: Library.duration(of: dest)))
+                }
+            }
+            DispatchQueue.main.async {
+                self.settings.sounds.append(contentsOf: added)
+                Toast.shared.show(added.count == 1 ? "Added 1 sound" : "Added \(added.count) sounds")
+            }
+        }
+    }
+
+    /// Pictures for the video: copied into the project folder.
+    func importImage(_ url: URL, into p: BTProject) -> String? {
+        let scoped = url.startAccessingSecurityScopedResource()
+        defer { if scoped { url.stopAccessingSecurityScopedResource() } }
+        let name = "img-" + UUID().uuidString.prefix(8) + "." + (url.pathExtension.isEmpty ? "png" : url.pathExtension.lowercased())
+        return (try? FileManager.default.copyItem(at: url, to: folder(p).appendingPathComponent(name))) != nil ? name : nil
+    }
 }

@@ -206,6 +206,7 @@
 				SDKROOT = auto;
 				MACOSX_DEPLOYMENT_TARGET = 15.0;
 				CODE_SIGN_ENTITLEMENTS = BestTake.entitlements;
+				"CODE_SIGN_ENTITLEMENTS[sdk=macosx*]" = "BestTake-mac.entitlements";
 				"CODE_SIGN_IDENTITY[sdk=macosx*]" = "Apple Development";
 				ENABLE_APP_SANDBOX = YES;
 				ENABLE_USER_SELECTED_FILES = readwrite;
@@ -213,6 +214,7 @@
 				ENABLE_HARDENED_RUNTIME = YES;
 				INFOPLIST_KEY_LSApplicationCategoryType = "public.app-category.video";
 				INFOPLIST_KEY_NSPhotoLibraryUsageDescription = "BestTake imports videos you pick from Photos.";
+				INFOPLIST_KEY_NSSpeechRecognitionUsageDescription = "BestTake listens to your videos on this device to find your best takes, cut dead air and ums, and make captions.";
 				"LD_RUNPATH_SEARCH_PATHS[sdk=macosx*]" = (
 					"$(inherited)",
 					"@executable_path/../Frameworks",
@@ -258,6 +260,7 @@
 				SDKROOT = auto;
 				MACOSX_DEPLOYMENT_TARGET = 15.0;
 				CODE_SIGN_ENTITLEMENTS = BestTake.entitlements;
+				"CODE_SIGN_ENTITLEMENTS[sdk=macosx*]" = "BestTake-mac.entitlements";
 				"CODE_SIGN_IDENTITY[sdk=macosx*]" = "Apple Development";
 				ENABLE_APP_SANDBOX = YES;
 				ENABLE_USER_SELECTED_FILES = readwrite;
@@ -265,6 +268,7 @@
 				ENABLE_HARDENED_RUNTIME = YES;
 				INFOPLIST_KEY_LSApplicationCategoryType = "public.app-category.video";
 				INFOPLIST_KEY_NSPhotoLibraryUsageDescription = "BestTake imports videos you pick from Photos.";
+				INFOPLIST_KEY_NSSpeechRecognitionUsageDescription = "BestTake listens to your videos on this device to find your best takes, cut dead air and ums, and make captions.";
 				"LD_RUNPATH_SEARCH_PATHS[sdk=macosx*]" = (
 					"$(inherited)",
 					"@executable_path/../Frameworks",

@@ -86,7 +86,7 @@ struct BTRootView: View {
             BTLogo(size: 28)
             Text("BestTake").font(BT.font(isPhone ? 16 : 18, .bold))
             Spacer()
-            Button { Toast.shared.show("The demo comes with the editor update.") } label: {
+            Button { if let id = library.demoProject() { openProject = id } } label: {
                 if isPhone { Image(systemName: "play.rectangle") } else { Label("Demo editor", systemImage: "play.rectangle") }
             }
             .buttonStyle(BTButtonStyle())

@@ -1,4 +1,7 @@
 import SwiftUI
+import UniformTypeIdentifiers
+
+enum ClipPick: String, Identifiable { case add, replace; var id: String { rawValue } }
 
 enum EditorTab: String, CaseIterable, Identifiable {
     case details = "Details", text = "Text", copy = "Copy", sounds = "Sounds", captions = "Captions"
@@ -71,6 +74,8 @@ struct MacEditor: View {
     @State private var previewZoom = 1.0
     @State private var tlZoom = 1.0
     @State private var showKeys = false
+    @State private var picker: ClipPick?
+    @State private var pickingImage = false
 
     var body: some View {
         VStack(spacing: 0) {
@@ -94,6 +99,13 @@ struct MacEditor: View {
         .background(BT.bg)
         .background(shortcuts)
         .sheet(isPresented: $showKeys) { KeysSheet() }
+        .sheet(item: $picker) { k in
+            ClipPickerSheet(title: k == .add ? "Add a clip" : "Replace the clip with…") { c in k == .add ? m.addClip(c) : m.replaceClip(c) }
+                .environmentObject(library)
+        }
+        .fileImporter(isPresented: $pickingImage, allowedContentTypes: [.image], allowsMultipleSelection: false) { r in
+            if case .success(let urls) = r, let u = urls.first { m.addImage(u) }
+        }
     }
 
     private var topBar: some View {
@@ -162,25 +174,28 @@ struct MacEditor: View {
         switch tab {
         case .details: DetailsPanel(m: m)
         case .text: TextPanel(m: m)
-        case .copy: ComingNextPanel(title: "Copy", what: "Your saved post text, captions, button text and CTAs from Trakr.")
-        case .sounds: ComingNextPanel(title: "Sounds", what: "Your sound-effect library (Favorites, My sounds, Starter pack), volume, fades and \"Lower my voice under it\".")
-        case .captions: ComingNextPanel(title: "Captions", what: "Auto captions from what you said: words per caption, size, position, ALL CAPS, color.")
-        case .quick: ComingNextPanel(title: "Quick", what: "One-tap fixes from the AI cut.")
+        case .copy: CopyPanel(m: m)
+        case .sounds: SoundsPanel(m: m)
+        case .captions: CaptionsPanel(m: m)
+        case .quick: QuickPanel(m: m)
         case .frame: FramePanel(m: m)
-        case .transcript: ComingNextPanel(title: "Transcript", what: "Every line you said. Click a line to jump there, cross it out to cut it.")
+        case .transcript: TranscriptPanel(m: m)
         }
     }
 
     @ViewBuilder private var rightPanel: some View {
         VStack(alignment: .leading, spacing: 14) {
             HStack(alignment: .firstTextBaseline, spacing: 8) {
-                Text(m.selectedText != nil ? "Text" : "Clip").font(BT.font(14, .bold))
-                Text(m.selectedText != nil ? "" : (m.selectedSeg != nil ? "selected clip" : "clip under the playhead")).font(BT.font(12)).foregroundStyle(BT.muted)
+                Text(m.selectedText != nil ? "Text" : m.selectedImage != nil ? "Picture" : m.selectedSound != nil ? "Sound" : "Clip").font(BT.font(14, .bold))
+                Text(m.selectedText != nil || m.selectedImage != nil || m.selectedSound != nil ? "" : (m.selectedSeg != nil ? "selected clip" : "clip under the playhead")).font(BT.font(12)).foregroundStyle(BT.muted)
             }
             .padding(.bottom, 10)
             .frame(maxWidth: .infinity, alignment: .leading)
             .overlay(alignment: .bottom) { Rectangle().fill(BT.border).frame(height: 1) }
-            if m.selectedText != nil { TextInspector(m: m) } else { ClipInspector(m: m) }
+            if m.selectedText != nil { TextInspector(m: m) }
+            else if m.selectedImage != nil { ImageInspector(m: m) }
+            else if m.selectedSound != nil { SoundInspector(m: m) }
+            else { ClipInspector(m: m) }
         }
     }
 
@@ -209,15 +224,15 @@ struct MacEditor: View {
                 BTIconButton(systemName: "trash", help: "Cut / restore clip (Delete)") { m.toggleCut() }
                 BTIconButton(systemName: "arrow.left.and.right.righttriangle.left.righttriangle.right", help: "Flip clip (mirror)") { m.flip() }
                 BTIconButton(systemName: "textformat", help: "Add text") { m.addText() }
-                BTIconButton(systemName: "photo.badge.plus", help: "Add a clip from any section (Product demo, B-roll…)") { Toast.shared.show("Adding clips from your sections comes in the next update.") }
-                BTIconButton(systemName: "rectangle.2.swap", help: "Replace the selected clip with one from any section") { Toast.shared.show("Replacing clips comes in the next update.") }
-                BTIconButton(systemName: "star", help: "Add animated sticker") { Toast.shared.show("Stickers come in the next update.") }
+                BTIconButton(systemName: "photo.badge.plus", help: "Add a clip from any section (Product demo, B-roll…)") { picker = .add }
+                BTIconButton(systemName: "rectangle.2.swap", help: "Replace the selected clip with one from any section") { picker = .replace }
+                BTIconButton(systemName: "star", help: "Add a picture or sticker") { pickingImage = true }
                 Rectangle().fill(BT.border2).frame(width: 1, height: 18).padding(.horizontal, 4)
                 BTIconButton(systemName: "eye", help: "TikTok view", on: tiktokView) { tiktokView.toggle() }
                 Rectangle().fill(BT.border2).frame(width: 1, height: 18).padding(.horizontal, 4)
                 BTIconButton(systemName: "arrow.uturn.backward", help: "Undo (Cmd+Z)") { m.undo() }
                 BTIconButton(systemName: "arrow.uturn.forward", help: "Redo (Shift+Cmd+Z)") { m.redo() }
-                BTIconButton(systemName: "arrow.clockwise", help: "Re-run AI cut") { Toast.shared.show("The AI cut comes with the speech engine update.") }
+                BTIconButton(systemName: "arrow.clockwise", help: "Re-run AI cut") { m.recut() }
                 BTIconButton(systemName: "keyboard", help: "Keyboard shortcuts") { showKeys = true }
                 Spacer()
                 Text("Zoom").font(BT.font(12)).foregroundStyle(BT.muted)
@@ -272,7 +287,7 @@ struct KeysSheet: View {
 #if os(iOS)
 
 enum PhoneSheet: String, Identifiable {
-    case details, speed, text, sounds, captions, quick, frame, transcript, image
+    case details, speed, text, sounds, captions, quick, frame, transcript, image, copy
     var id: String { rawValue }
 }
 
@@ -283,6 +298,8 @@ struct PhoneEditor: View {
     let approveExit: () -> Void
     @State private var sheet: PhoneSheet?
     @State private var tiktokView = false
+    @State private var picker: ClipPick?
+    @State private var pickingImage = false
 
     var body: some View {
         VStack(spacing: 0) {
@@ -326,6 +343,14 @@ struct PhoneEditor: View {
             tools
         }
         .background(BT.bg)
+        .sheet(item: $picker) { k in
+            ClipPickerSheet(title: k == .add ? "Add a clip" : "Replace the clip with…") { c in k == .add ? m.addClip(c) : m.replaceClip(c) }
+                .environmentObject(library)
+        }
+        .fileImporter(isPresented: $pickingImage, allowedContentTypes: [.image], allowsMultipleSelection: false) { r in
+            if case .success(let urls) = r, let u = urls.first { m.addImage(u); sheet = .image }
+        }
+        .onChange(of: m.selectedSound) { if m.selectedSound != nil { sheet = .sounds } }
         .sheet(item: $sheet) { s in
             ScrollView { sheetContent(s).padding(18) }
                 .background(BT.panel)
@@ -355,13 +380,16 @@ struct PhoneEditor: View {
                 Rectangle().fill(BT.border2).frame(width: 1, height: 36).padding(.horizontal, 4)
                 tool("Add text", "textformat") { m.addText(); sheet = .text }
                 tool("Edit text", "pencil") { if m.selectedText == nil { m.selectedText = m.p.texts.first?.id }; sheet = .text }
-                tool("Image", "photo") { sheet = .image }
+                tool("Image", "photo") { pickingImage = true }
                 tool("Sounds", "music.note") { sheet = .sounds }
                 tool("Captions", "captions.bubble") { sheet = .captions }
                 tool("Quick", "bolt") { sheet = .quick }
                 tool("Frame", "rectangle.portrait") { sheet = .frame }
                 tool("Transcript", "text.alignleft") { sheet = .transcript }
-                tool("Re-cut", "arrow.clockwise") { Toast.shared.show("The AI cut comes with the speech engine update.") }
+                tool("Add clip", "photo.badge.plus") { picker = .add }
+                tool("Replace", "rectangle.2.swap") { picker = .replace }
+                tool("Re-cut", "arrow.clockwise") { m.recut() }
+                tool("Copy", "doc.on.doc") { sheet = .copy }
                 tool("Details", "bag") { sheet = .details }
             }
             .padding(.horizontal, 4)
@@ -389,11 +417,12 @@ struct PhoneEditor: View {
         case .speed: ClipInspector(m: m)
         case .text: TextPanel(m: m)
         case .frame: FramePanel(m: m)
-        case .image: ComingNextPanel(title: "Image", what: "Pictures and stickers on the video.")
-        case .sounds: ComingNextPanel(title: "Sounds", what: "Your sound-effect library, volume, fades and \"Lower my voice under it\".")
-        case .captions: ComingNextPanel(title: "Captions", what: "Auto captions from what you said.")
-        case .quick: ComingNextPanel(title: "Quick", what: "One-tap fixes from the AI cut.")
-        case .transcript: ComingNextPanel(title: "Transcript", what: "Every line you said; tap to jump, cross out to cut.")
+        case .image: ImageInspector(m: m)
+        case .sounds: SoundsPanel(m: m)
+        case .captions: CaptionsPanel(m: m)
+        case .quick: QuickPanel(m: m)
+        case .transcript: TranscriptPanel(m: m)
+        case .copy: CopyPanel(m: m)
         }
     }
 }
@@ -405,11 +434,12 @@ struct PhoneEditor: View {
 struct ExportSheet: View {
     @ObservedObject var m: EditorModel
     @Environment(\.dismiss) private var dismiss
+    @Environment(\.openURL) private var openURL
     var body: some View {
         VStack(alignment: .leading, spacing: 14) {
             Text(m.exportedURL == nil ? "Exporting" : "Exported").font(BT.font(18, .bold))
             if let url = m.exportedURL {
-                Text("Saved to iCloud Drive › BestTake › Exports › \(url.deletingLastPathComponent().deletingLastPathComponent().lastPathComponent) › Approved")
+                Text("Saved to \(url.deletingLastPathComponent().deletingLastPathComponent().deletingLastPathComponent().lastPathComponent) › \(url.deletingLastPathComponent().deletingLastPathComponent().lastPathComponent) › Approved")
                     .font(BT.font(13)).foregroundStyle(BT.muted)
                 HStack {
                     #if os(macOS)
@@ -417,6 +447,7 @@ struct ExportSheet: View {
                     #else
                     ShareLink(item: url) { Text("Save MP4") }.buttonStyle(BTButtonStyle(kind: .primary))
                     #endif
+                    Button("Open TikTok drafts") { openURL(URL(string: "https://www.tiktok.com/tiktokstudio/content?tab=draft")!) }.buttonStyle(BTButtonStyle())
                     Spacer()
                     Button("Done") { m.exportedURL = nil; dismiss() }.buttonStyle(BTButtonStyle())
                 }

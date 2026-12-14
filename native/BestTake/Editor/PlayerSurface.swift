@@ -62,13 +62,42 @@ struct PreviewStage: View {
                         .background(RoundedRectangle(cornerRadius: 4).fill(Color(hexString: t.boxColor)))
                         .overlay(RoundedRectangle(cornerRadius: 4).stroke(m.selectedText == t.id ? BT.accent : .clear, lineWidth: 2))
                         .frame(maxWidth: w * 0.8)
+                        .rotationEffect(.degrees(t.rotation))
                         .position(x: w * t.x, y: h * t.y)
                         .onTapGesture { m.selectedText = t.id; m.selectedSeg = nil }
                         .gesture(DragGesture().onEnded { g in
                             m.updateText(t.id) { $0.x = min(0.95, max(0.05, t.x + g.translation.width / w)); $0.y = min(0.95, max(0.05, t.y + g.translation.height / h)) }
                         })
                 }
+                ForEach(m.p.images.filter { m.time >= $0.start && m.time <= $0.end }) { i in
+                    LocalImage(url: m.imageURL(i))
+                        .frame(width: w * i.width)
+                        .rotationEffect(.degrees(i.rotation))
+                        .overlay(RoundedRectangle(cornerRadius: 2).stroke(m.selectedImage == i.id ? BT.accent : .clear, lineWidth: 2))
+                        .position(x: w * i.x, y: h * i.y)
+                        .onTapGesture { m.selectedImage = i.id; m.selectedText = nil; m.selectedSeg = nil }
+                        .gesture(DragGesture().onEnded { g in
+                            m.updateImage(i.id) { $0.x = min(0.98, max(0.02, i.x + g.translation.width / w)); $0.y = min(0.98, max(0.02, i.y + g.translation.height / h)) }
+                        })
+                }
+                if let cap = m.currentCaption() {
+                    Text(cap)
+                        .font(.system(size: m.p.captions.size * w / 1080, weight: .bold))
+                        .foregroundStyle(Color(hexString: m.p.captions.color))
+                        .shadow(color: .black.opacity(0.8), radius: 2)
+                        .multilineTextAlignment(.center)
+                        .frame(maxWidth: w * 0.86)
+                        .position(x: w / 2, y: h * m.p.captions.y)
+                        .allowsHitTesting(false)
+                }
                 if tiktokView { TikTokViewOverlay(m: m, w: w) }
+                if m.recutting {
+                    VStack(spacing: 8) {
+                        ProgressView(value: m.recutProgress).tint(BT.accent).frame(width: w * 0.6)
+                        Text("AI cut… \(Int(m.recutProgress * 100))%").font(BT.font(12, .medium))
+                    }
+                    .padding(14).background(RoundedRectangle(cornerRadius: 10).fill(Color.black.opacity(0.75)))
+                }
             }
             .frame(width: w, height: h)
             .clipShape(RoundedRectangle(cornerRadius: 10))
@@ -122,5 +151,17 @@ struct TikTokViewOverlay: View {
         .foregroundStyle(.white)
         .shadow(color: .black.opacity(0.5), radius: 2)
         .allowsHitTesting(false)
+    }
+}
+
+/// A picture from a file on disk (both platforms).
+struct LocalImage: View {
+    let url: URL
+    var body: some View {
+        #if os(macOS)
+        if let img = NSImage(contentsOf: url) { Image(nsImage: img).resizable().scaledToFit() } else { Color.clear }
+        #else
+        if let img = UIImage(contentsOfFile: url.path) { Image(uiImage: img).resizable().scaledToFit() } else { Color.clear }
+        #endif
     }
 }

@@ -1,4 +1,5 @@
 import SwiftUI
+import UniformTypeIdentifiers
 
 /// POST DETAILS (artifact: detailsForm): product, button name, caption, sound, campaign hashtags, mute all.
 struct DetailsPanel: View {
@@ -55,10 +56,12 @@ struct DetailsPanel: View {
             field("Button name", count: "\(m.p.review.linkName.count) / 30") {
                 HStack(spacing: 8) {
                     TextField("Type button text or pick one", text: binding(\.linkName, max: 30)).btField(warn: m.p.review.linkName.isEmpty)
-                    Menu("Pick") {
-                        ForEach(library.settings.linkNames, id: \.self) { n in Button(n) { m.editDetails { $0.linkName = n }; m.objectWillChange.send() } }
+                    Menu("From Trakr") {
+                        let vault = trakrLines.filter { $0.count <= 30 }
+                        if !vault.isEmpty { Section("Trakr copy") { ForEach(vault, id: \.self) { n in Button(n) { setLink(n) } } } }
+                        Section("Button names") { ForEach(library.settings.linkNames, id: \.self) { n in Button(n) { setLink(n) } } }
                     }
-                    .menuStyle(.borderlessButton).fixedSize()
+                    .menuStyle(.button).buttonStyle(BTButtonStyle()).fixedSize()
                 }
                 if m.p.review.linkName.isEmpty { warn("No button name") }
             }
@@ -66,7 +69,15 @@ struct DetailsPanel: View {
                 TextField("Leave blank and one gets written from what you said", text: binding(\.caption), axis: .vertical)
                     .lineLimit(3...6).btField(warn: m.p.review.caption.isEmpty)
                     .padding(.vertical, 2)
-                if m.p.review.caption.isEmpty { warn("No caption yet · type one") }
+                HStack(spacing: 8) {
+                    Button("Write from transcript") { writeCaption() }.buttonStyle(BTButtonStyle(small: true)).disabled(m.p.words.isEmpty)
+                    Menu("From Trakr") {
+                        if trakrLines.isEmpty { Text("Paste your Trakr copy in the Copy tab first") }
+                        ForEach(trakrLines, id: \.self) { n in Button(String(n.prefix(60))) { m.editDetails { $0.caption = n }; m.objectWillChange.send() } }
+                    }
+                    .menuStyle(.button).buttonStyle(BTButtonStyle(small: true)).fixedSize()
+                }
+                if m.p.review.caption.isEmpty { warn("No caption yet · type one or pick From Trakr") }
             }
             field("Sound to add in TikTok") {
                 TextField("e.g. Dance For You x Kiss it Better · bry", text: binding(\.soundNote)).btField(warn: m.p.review.soundNote.isEmpty)
@@ -81,6 +92,23 @@ struct DetailsPanel: View {
             }
             .buttonStyle(BTButtonStyle())
         }
+    }
+
+    private var trakrLines: [String] {
+        library.settings.copyVault.split(whereSeparator: \.isNewline).map { $0.trimmingCharacters(in: .whitespaces) }.filter { $0.count > 1 }
+    }
+
+    private func setLink(_ n: String) { m.editDetails { $0.linkName = String(n.prefix(30)) }; m.objectWillChange.send() }
+
+    /// A caption from the first thing you say (artifact: Write from transcript, without Claude).
+    private func writeCaption() {
+        let spoken = m.p.words.filter { !$0.auto && m.outTime($0.mid) != nil }.map(\.w)
+        guard !spoken.isEmpty else { return }
+        var line = spoken.prefix(18).joined(separator: " ")
+        if let dot = line.firstIndex(where: { ".!?".contains($0) }) { line = String(line[...dot]) }
+        let tags = library.product(for: m.p)?.tags ?? ""
+        m.editDetails { $0.caption = line.prefix(1).lowercased() + line.dropFirst() + (tags.isEmpty ? "" : " " + tags) }
+        m.objectWillChange.send()
     }
 
     private func binding(_ kp: WritableKeyPath<BTReview, String>, max: Int = 5000) -> Binding<String> {
@@ -102,15 +130,20 @@ struct DetailsPanel: View {
 /// TEXT & IMAGES (deskui.js textSec) + the selected text's settings.
 struct TextPanel: View {
     @ObservedObject var m: EditorModel
+    @State private var pickingImage = false
     var body: some View {
         VStack(alignment: .leading, spacing: 12) {
             Eyebrow("Text & images")
             Button { m.addText() } label: { Label("Add text", systemImage: "textformat") }.buttonStyle(BTButtonStyle(full: true))
-            Button { Toast.shared.show("Pictures on the video come in the next update.") } label: { Label("Add image", systemImage: "photo") }
+            Button { pickingImage = true } label: { Label("Add image", systemImage: "photo") }
                 .buttonStyle(BTButtonStyle(full: true))
             Text("Click a text on the video or timeline to change its style, size and colors.")
                 .font(BT.font(12)).foregroundStyle(BT.muted)
             if m.selectedText != nil { TextInspector(m: m) }
+            if m.selectedImage != nil { ImageInspector(m: m) }
+        }
+        .fileImporter(isPresented: $pickingImage, allowedContentTypes: [.image], allowsMultipleSelection: false) { r in
+            if case .success(let urls) = r, let u = urls.first { m.addImage(u) }
         }
     }
 }
@@ -133,6 +166,7 @@ struct TextInspector: View {
                 }
                 swatches("Text", textColors, t.textColor) { c in m.updateText(id) { $0.textColor = c } }
                 swatches("Box", boxColors, t.boxColor) { c in m.updateText(id) { $0.boxColor = c } }
+                RotationRow(value: t.rotation) { v in m.updateText(id) { $0.rotation = v } }
                 HStack {
                     Text("Shows \(btTime(t.start, tenths: true)) – \(btTime(t.end, tenths: true))").font(BT.font(12)).foregroundStyle(BT.muted)
                     Spacer()
