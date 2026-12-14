@@ -457,7 +457,7 @@ struct PhoneEditor: View {
                     }
                         .buttonStyle(.plain).foregroundStyle(.white).accessibilityLabel("Back to projects")
                     Spacer()
-                    Button("Export") { m.export() }.buttonStyle(.plain).font(BT.font(15, .semibold)).foregroundStyle(BT.accent)
+                    Button { m.export() } label: { Text("Export").font(BT.font(15, .semibold)).padding(.horizontal, 8).frame(height: 44).contentShape(Rectangle()) }.buttonStyle(.plain).foregroundStyle(BT.accent)
                     Button(m.p.review.approved ? "Approved" : "Approve") { if m.approve() { approveExit() } }.buttonStyle(BTButtonStyle(kind: .primary, small: true))
                 }
             }
@@ -473,7 +473,7 @@ struct PhoneEditor: View {
                 mic("arrow.up.left.and.arrow.down.right", "Play full screen") { m.selectNone(); fullScreen = true }
                 mic("iphone", "TikTok view", on: tiktokView) { tiktokView.toggle() }
                 Spacer(minLength: 8)
-                Button { m.togglePlay() } label: { Image(systemName: m.playing ? "pause.fill" : "play.fill").font(.system(size: 26)).frame(width: 48, height: 48) }
+                Button { m.togglePlay() } label: { Image(systemName: m.playing ? "pause.fill" : "play.fill").font(.system(size: 28)).frame(width: 72, height: 56).contentShape(Rectangle()) }
                     .buttonStyle(.plain).foregroundStyle(.white).accessibilityLabel(m.playing ? "Pause" : "Play")
                 Spacer(minLength: 8)
                 mic("arrow.uturn.backward", "Undo") { m.undo() }
