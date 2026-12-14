@@ -33,6 +33,20 @@ struct TextPostsView: View {
         .fileImporter(isPresented: $uploading, allowedContentTypes: [.movie, .video, .mpeg4Movie, .quickTimeMovie], allowsMultipleSelection: true) { r in
             if case .success(let urls) = r { library.importClips(urls, section: uploadTarget ?? nil) }
         }
+        .onAppear { runPendingDaily() }
+        .onChange(of: HomeNav.shared.pendingDaily) { runPendingDaily() }
+    }
+
+    /// Today's "Make today's text posts" lands here and presses ✨ Make today's posts.
+    private func runPendingDaily() {
+        guard HomeNav.shared.pendingDaily else { return }
+        HomeNav.shared.pendingDaily = false
+        makeDaily()
+    }
+
+    private func makeDaily() {
+        if library.settings.tpDailyProduct.isEmpty && library.settings.tpDailyN <= 1 && library.settings.fwDaily.isEmpty { openDaily() }
+        else { makeToday(library.settings.tpDailyN, library.settings.tpDailyProduct) }
     }
 
     private var head: some View {
@@ -44,7 +58,7 @@ struct TextPostsView: View {
             }
             Spacer()
             HStack(spacing: 1) {
-                Button { if library.settings.tpDailyProduct.isEmpty && library.settings.tpDailyN <= 1 && library.settings.fwDaily.isEmpty { openDaily() } else { makeToday(library.settings.tpDailyN, library.settings.tpDailyProduct) } } label: { Text(making ? "Making…" : "✨ Make today's posts") }
+                Button { makeDaily() } label: { Text(making ? "Making…" : "✨ Make today's posts") }
                     .buttonStyle(BTButtonStyle(kind: .primary))
                     .help("One draft per framework in your daily lineup")
                     .disabled(making)

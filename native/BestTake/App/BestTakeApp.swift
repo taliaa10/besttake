@@ -36,18 +36,23 @@ struct BestTakeApp: App {
 }
 
 enum HomeTab: String, CaseIterable, Identifiable {
-    case record = "Record", talkingHeads = "Talking heads", textPosts = "Text posts"
+    case record = "Record", today = "Today", talkingHeads = "All videos", textPosts = "Text posts"
     var id: String { rawValue }
-    static var available: [HomeTab] { isPhone ? [.record, .talkingHeads, .textPosts] : [.talkingHeads, .textPosts] }
+    static var available: [HomeTab] { isPhone ? [.record, .today, .talkingHeads, .textPosts] : [.today, .talkingHeads, .textPosts] }
     /// Short names for the iPhone's bottom bar.
-    var short: String { self == .talkingHeads ? "Talking" : self == .textPosts ? "Text" : "Record" }
-    var icon: String { self == .talkingHeads ? "person.wave.2" : self == .textPosts ? "textformat" : "record.circle" }
+    var short: String {
+        switch self { case .record: return "Record"; case .today: return "Today"; case .talkingHeads: return "Videos"; case .textPosts: return "Text" }
+    }
+    var icon: String {
+        switch self { case .record: return "record.circle"; case .today: return "sun.max"; case .talkingHeads: return "square.grid.2x2"; case .textPosts: return "textformat" }
+    }
 }
 
 /// Home (header + tabs) or the editor, like the artifact's #home and #editor views.
 struct BTRootView: View {
     @EnvironmentObject var library: Library
-    @State private var tab: HomeTab = .talkingHeads
+    @ObservedObject private var nav = HomeNav.shared
+    private var tab: HomeTab { nav.tab }
     @State private var openProject: UUID?
     @State private var showSettings = false
 
@@ -63,12 +68,16 @@ struct BTRootView: View {
                     if tab == .record {
                         if !isPhone { tabs.padding(.horizontal, 14).padding(.top, 20) }
                         RecordTab()
+                    } else if tab == .today && !isPhone {
+                        tabs.padding(.horizontal, 33).padding(.top, 18).padding(.bottom, 4)
+                        TodayView(open: { openProject = $0 })
                     } else {
                     ScrollView {
                         VStack(alignment: .leading, spacing: 0) {
                             if !isPhone { tabs.padding(.bottom, 18) }
                             switch tab {
                             case .record: EmptyView()
+                            case .today: TodayView(open: { openProject = $0 })
                             case .talkingHeads: TalkingHeadsView(open: { openProject = $0 })
                             case .textPosts: TextPostsView(open: { openProject = $0 })
                             }
@@ -112,7 +121,7 @@ struct BTRootView: View {
     private var bottomBar: some View {
         HStack(spacing: 4) {
             ForEach(HomeTab.available) { t in
-                Button { withAnimation(.easeOut(duration: 0.18)) { tab = t } } label: {
+                Button { withAnimation(.easeOut(duration: 0.18)) { nav.tab = t } } label: {
                     VStack(spacing: 4) {
                         Image(systemName: tab == t && t == .record ? "record.circle.fill" : t.icon)
                             .font(.system(size: t == .record ? 24 : 20, weight: .semibold))
@@ -141,7 +150,7 @@ struct BTRootView: View {
     private var tabs: some View {
         HStack(spacing: 2) {
             ForEach(HomeTab.available) { t in
-                Button { tab = t } label: {
+                Button { nav.tab = t } label: {
                     Text(t.rawValue)
                         .font(BT.font(13, .semibold))
                         .foregroundStyle(tab == t ? .white : Color(hex: 0xA7A7B3))

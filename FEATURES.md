@@ -50,3 +50,4 @@
 
 
 - 2026-12-13 — iPhone UI pass: TikTok-style text editor (preview with dashed box, text bar + keyboard toggle, size/color/style/align/rotate tools, delete); panels are native slide-up sheets with Done; product/sound/Trakr pickers are sheets on iPhone (popovers on Mac); text alignment left/center/right (also in export); TikTok view + back button tap fixes.
+- 2026-12-13 — New home layout (option C): Today tab (Review button, thumbnails of every video waiting, oldest first with an Earlier badge, daily goal, Make more, Cutting now, Export all), iPhone swipe review (full screen, Approve / Fix, TikTok view, wrap-up page with Export all), Mac review player (Approve & next, Open in editor, Skip, Delete, Return/E/arrow keys). Talking heads tab renamed All videos with an All / Talking / Text filter; iPhone bar is Record · Today · Videos · Text.

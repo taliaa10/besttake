@@ -26,6 +26,7 @@ struct BTSettings: Codable, Equatable {
         tpDailyN = v(.tpDailyN, 1); tpDailyProduct = v(.tpDailyProduct, ""); tpDailyBtns = v(.tpDailyBtns, []); tpStarFirst = v(.tpStarFirst, true)
         learn = v(.learn, BTLearned()); renderQuality = v(.renderQuality, "high")
         tpSounds = v(.tpSounds, BTTikTokSound.defaults); tpSoundLast = v(.tpSoundLast, [:]); brandTags = v(.brandTags, [:]); showcaseSyncedAt = v(.showcaseSyncedAt, nil); uploadTest = v(.uploadTest, false)
+        dailyGoal = v(.dailyGoal, 0)
     }
     var products: [BTProduct] = []
     var usualHashtags: String = ""
@@ -50,6 +51,7 @@ struct BTSettings: Codable, Equatable {
     var brandTags: [String: String] = [:]   // hashtags added to every video for a brand
     var showcaseSyncedAt: Date?
     var uploadTest = false                // uploader posts privately with no product
+    var dailyGoal = 0                     // Today: videos to approve a day (0 = not set)
     var tiktokSounds: [String] = []       // "Sound to add in TikTok" names
     var exportHeight: Int = 1920          // Resolution: 1080×1920 (or 720×1280, 2160×3840)
     var exportFPS: Int = 30

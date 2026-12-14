@@ -17,12 +17,21 @@ struct TalkingHeadsView: View {
     @State private var photoItems: [PhotosPickerItem] = []
     #endif
 
-    private var heads: [BTProject] { library.projects.filter { !$0.isDemo } }
+    @State private var kindFilter = "all"   // all · talking · text
+    private var heads: [BTProject] {
+        library.projects.filter { !$0.isDemo && (kindFilter == "all" || (kindFilter == "talking") == ($0.kind == .talkingHead)) }
+    }
 
     var body: some View {
         VStack(alignment: .leading, spacing: 18) {
+            HStack(alignment: .firstTextBaseline) {
+                Text("All videos").font(BT.font(isPhone ? 24 : 30, .bold))
+                Spacer()
+                BTSeg(options: [("all", "All"), ("talking", "Talking"), ("text", "Text")], selection: $kindFilter)
+                    .frame(maxWidth: isPhone ? 210 : 260)
+            }
             VStack(alignment: .leading, spacing: 4) {
-                Text("Drop your raw clips").font(BT.font(isPhone ? 24 : 30, .bold))
+                Text("Drop your raw clips").font(BT.font(isPhone ? 18 : 20, .bold))
                 Text("Drop one clip or a whole batch. Each one gets an AI rough cut (best take, no dead air, no ums), then you fine-tune it. Everything runs on your device: your videos never leave your iCloud.")
                     .font(BT.font(14)).foregroundStyle(BT.muted)
             }
@@ -150,42 +159,9 @@ struct TalkingHeadsView: View {
         }
     }
 
-    /// Export all approved (artifact: exportAllApproved): oldest approval first; each needs a product with an ID.
     private func exportAll(_ list: [BTProject]) {
-        let todo = list.sorted { ($0.review.approvedAt ?? .distantPast) < ($1.review.approvedAt ?? .distantPast) }
         exportingAll = "Exporting…"
-        let box = ProgressBox.shared
-        box.start("Exporting 1 of \(todo.count)")
-        Task { @MainActor in
-            var done = 0
-            for (i, p) in todo.enumerated() {
-                if box.cancelled { break }
-                let head = "Exporting \(i + 1) of \(todo.count)"
-                box.step(head, "\(p.name): opening…", Double(i) / Double(todo.count))
-                guard let pr = library.product(for: p), !pr.id.isEmpty else { box.addLog("\(p.name): export failed (no product with an ID)\n"); continue }
-                let m = EditorModel(project: p, library: library)
-                do {
-                    _ = try await m.render { f in DispatchQueue.main.async { box.step(nil, "\(p.name): rendering \(Int(f * 100))%…", (Double(i) + f) / Double(todo.count)) } }
-                    done += 1
-                } catch { box.addLog("\(p.name): export failed (\(error.localizedDescription))\n") }
-            }
-            exportingAll = nil
-            if done == 0 { box.done("Nothing exported", box.cancelled ? "Stopped." : "See the notes below.") }
-            else if box.cancelled { box.done("Exported \(done)", "Stopped before uploading. Use “Run uploader” when you’re ready.") }
-            else {
-                #if os(macOS)
-                if Uploader.ready {
-                    Uploader.run(test: library.settings.uploadTest)
-                    box.done("Exported \(done) video\(done > 1 ? "s" : "")", library.settings.uploadTest ? "Test mode: the uploader posts each one as Only you, with no product. It’s running in Terminal; leave the TikTok window be until it finishes." : "The uploader is saving them as TikTok drafts in Terminal. Leave the TikTok Chrome window be until it finishes.")
-                } else {
-                    box.done("Exported \(done) video\(done > 1 ? "s" : "")", "They’re in your Content folder › Brand › Approved. Pick your uploader in Products & settings to send them to TikTok drafts from here.")
-                }
-                #else
-                box.done("Exported \(done) video\(done > 1 ? "s" : "")", "They’re in your Content folder › Brand › Approved. Your Mac’s uploader saves them as TikTok drafts.")
-                #endif
-                box.showDrafts = true
-            }
-        }
+        Pipeline.exportAll(list, library: library) { exportingAll = nil }
     }
 
     private func uploadHint(_ list: [BTProject]) -> String? {
@@ -200,15 +176,7 @@ struct TalkingHeadsView: View {
         return n > 0 ? "\(n) still need\(n > 1 ? "" : "s") a product" : nil
     }
 
-    private func approve(_ p: BTProject) {
-        guard library.product(for: p) != nil else { Toast.shared.show("Pick a product in Post details first"); open(p.id); return }
-        var q = p
-        q.review.approved = true
-        q.review.approvedAt = Date()
-        library.save(q)
-        Learning.learn(from: q, into: &library.settings.learn)
-        Toast.shared.show("Approved. Export the batch when you’re ready.")
-    }
+    private func approve(_ p: BTProject) { Pipeline.approve(p, library: library, open: open) }
 
     @ViewBuilder
     private func section(_ title: String, _ items: [BTProject], tone: CountChip.Tone, hint: String?, empty: String?, trailing: AnyView? = nil,
