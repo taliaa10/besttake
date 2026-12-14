@@ -895,6 +895,41 @@ const TP = (() => {
   window.tpSounds = () => ({ list: soundLib(), last: soundLast(), note: soundNote, mark: markSound });
   window.tpLibrary = () => ({ sections: sections(), clips: clips(), sectionName, paintThumb });
 
+  /* ---------- Export the clip library for the BestTake native app (Mac + iPhone).
+     Writes ~/Documents/BestTake Library Export/: clips/<id>.<ext> + library.json
+     (sections in order, and each clip's name, section, shot type and product). ---------- */
+  async function exportForNative() {
+    const s = await getSettings(), list = clips();
+    if (!list.length) { toast('No clips in your library yet'); return; }
+    const desk = await desktopFull(); if (!desk) return;
+    const dir = await homePath(desk, '~/Documents/BestTake Library Export');
+    await desk.fs.mkdir(`${dir}/clips`, { recursive: true });
+    $('#bxLog').textContent = ''; $('#bxLog').classList.add('hidden');
+    $('#bxCancel').classList.remove('hidden'); $('#bxClose').classList.add('hidden'); exportCancel = false;
+    const prods = s.products || [];
+    const out = [];
+    let done = 0, missing = 0;
+    for (let i = 0; i < list.length && !exportCancel; i++) {
+      const c = list[i];
+      bx('Exporting your clip library', `${i + 1} of ${list.length}: ${c.name}`, i / list.length);
+      const f = await Store.getFile('tp:' + c.id);
+      if (!f) { missing++; continue; }
+      const ext = ((f.name || '').match(/\.(mov|mp4|m4v)$/i) || [, (f.type || '').includes('quicktime') ? 'mov' : 'mp4'])[1].toLowerCase();
+      const file = `${c.id}.${ext}`;
+      const st = await desk.fs.stat(`${dir}/clips/${file}`).catch(() => null);
+      if (!st || st.size !== f.size) await desk.fs.writeFile(`${dir}/clips/${file}`, new Uint8Array(await f.arrayBuffer()));
+      const pr = prods.find(p => p.key === c.product);
+      out.push({ id: c.id, file, name: c.name || '', section: c.section || 'unsorted', shot: c.shot || '', product: c.product || '',
+                 productName: pr ? pr.name : '', productBrand: pr ? pr.brand : '', starred: !!c.fav, dur: c.dur || 0, added: c.added || 0 });
+      done++;
+    }
+    const lib = { version: 1, exportedAt: new Date().toISOString(),
+                  sections: sections().map(x => ({ id: x.id, name: x.name, color: x.color, hint: x.hint || '' })), clips: out };
+    await desk.fs.writeFile(`${dir}/library.json`, JSON.stringify(lib, null, 2), 'utf8');
+    bxDone(exportCancel ? `Stopped after ${done} clips` : `Exported ${done} clip${done === 1 ? '' : 's'}`,
+      `Saved to Documents › BestTake Library Export. In the BestTake app on your Mac: Text posts › Import from web app.` + (missing ? ` ${missing} clip${missing === 1 ? ' was' : 's were'} missing its video and was skipped.` : ''));
+  }
+
   async function make() {
     if (!picks.flat().length) { toast('Pick some clips first: click them, or hit Shuffle all'); return; }
     if (!canExport()) { toast('Making videos works in the BestTake Mac app (or Chrome).'); return; }
@@ -1063,6 +1098,7 @@ const TP = (() => {
     $('#tpFilter').onchange = (e) => { filter = e.target.value; render(); };
     $('#tpSearch').oninput = (e) => { query = e.target.value.trim().toLowerCase(); render(); };
     $('#tpNewSec').onclick = addSection;
+    const ex = $('#tpExportNative'); if (ex) ex.onclick = exportForNative;
     $('#tpSelect').onclick = () => setSelMode(!selMode);
     $('#tpSections').addEventListener('pointerdown', marqueeStart);
     let rz = 0; window.addEventListener('resize', () => { clearTimeout(rz); rz = setTimeout(() => { if (!$('#tpView').classList.contains('hidden')) render(); }, 200); });

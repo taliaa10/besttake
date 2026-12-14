@@ -9,6 +9,8 @@ final class CameraController: ObservableObject {
     @Published var isRecording = false
     @Published var elapsed: Double = 0
     @Published var countdown: Int?
+    @Published private(set) var isFinishing = false
+    @Published var reviewTake: Take?
 
     private var timer: Timer?
     private var startDate: Date?
@@ -34,6 +36,7 @@ final class CameraController: ObservableObject {
     }
 
     func toggleRecord(store: AppStore, prompter: PrompterModel) {
+        guard !isFinishing, reviewTake == nil else { return }
         if isRecording {
             stop(store: store, prompter: prompter)
             return
@@ -72,7 +75,11 @@ final class CameraController: ObservableObject {
 
     private func begin(store: AppStore, prompter: PrompterModel) {
         let name = TakeNaming.fileName(date: Date(), label: store.takeLabel)
-        let url = AppStore.takesDir.appendingPathComponent(name)
+        var url = AppStore.takesDir.appendingPathComponent(name)
+        if FileManager.default.fileExists(atPath: url.path) {
+            let uniqueName = url.deletingPathExtension().lastPathComponent + "_" + UUID().uuidString
+            url = AppStore.takesDir.appendingPathComponent(uniqueName).appendingPathExtension("mp4")
+        }
         do {
             try engine.startRecording(to: url, studio: store.settings.studioAudio)
         } catch {
@@ -99,21 +106,25 @@ final class CameraController: ObservableObject {
         timer = nil
         prompter.pause()
         let label = store.takeLabel
+        isFinishing = true
         engine.stopRecording { url, duration, spatialURL in
             guard let url else {
+                self.isFinishing = false
                 if let spatialURL { try? FileManager.default.removeItem(at: spatialURL) }
                 store.banner = "That take didn't save. Try again."
                 return
             }
+            func showReview() {
+                self.reviewTake = store.addDraft(url: url, duration: duration, label: label)
+                self.isFinishing = false
+            }
             guard let spatialURL else {
-                store.addTake(url: url, duration: duration, label: label)
+                showReview()
                 return
             }
-            // Studio audio: a few seconds of finishing, then the take is saved and sent.
-            store.banner = "Finishing studio audio…"
             StudioAudio.bake(take: url, spatial: spatialURL) { ok in
-                if !ok { store.banner = "Studio audio didn't work on this take, so it kept the normal sound." }
-                store.addTake(url: url, duration: duration, label: label)
+                if !ok { store.banner = "This take kept its original audio." }
+                showReview()
             }
         }
     }

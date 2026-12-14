@@ -7,7 +7,8 @@ import UIKit
 final class AppStore: ObservableObject {
     @Published var scripts: [Script] = [] { didSet { persist() } }
     @Published var currentScriptID: UUID? { didSet { persist() } }
-    @Published var takes: [Take] = [] { didSet { persist() } }
+    @Published var takes: [Take] = [] { didSet { persist(immediately: true) } }
+    @Published private(set) var sendingIDs: Set<UUID> = []
     @Published var customRetouch = RetouchSettings() { didSet { persist() } }
     @Published var preset: RetouchPreset = .softGlam { didSet { persist() } }
     @Published var settings = AppSettings() { didSet { persist() } }
@@ -16,6 +17,7 @@ final class AppStore: ObservableObject {
     @Published var banner: String?
 
     private var ready = false
+    private let saveQueue = DispatchQueue(label: "besttake.record-state", qos: .utility)
     private var saveWork: DispatchWorkItem?
 
     private struct Saved: Codable {
@@ -63,7 +65,7 @@ final class AppStore: ObservableObject {
         ready = true
     }
 
-    private func persist() {
+    private func persist(immediately: Bool = false) {
         guard ready else { return }
         saveWork?.cancel()
         let snapshot = Saved(scripts: scripts, currentScriptID: currentScriptID, takes: takes,
@@ -74,7 +76,11 @@ final class AppStore: ObservableObject {
             }
         }
         saveWork = work
-        DispatchQueue.global(qos: .utility).asyncAfter(deadline: .now() + 0.4, execute: work)
+        if immediately {
+            saveQueue.sync { work.perform() }
+        } else {
+            saveQueue.asyncAfter(deadline: .now() + 0.4, execute: work)
+        }
     }
 
     // MARK: Scripts
@@ -133,26 +139,31 @@ final class AppStore: ObservableObject {
 
     // MARK: Takes
 
-    func addTake(url: URL, duration: Double, label: String) {
+    func addDraft(url: URL, duration: Double, label: String) -> Take {
         let bytes = (try? FileManager.default.attributesOfItem(atPath: url.path)[.size] as? NSNumber)?.int64Value ?? 0
         let take = Take(fileName: url.lastPathComponent, label: label, date: Date(), duration: duration, bytes: bytes)
         takes.insert(take, at: 0)
-        if folderName != nil {
-            send([take.id])
-        } else {
-            banner = "Take saved on this phone. Choose your BestTake Inbox folder to send it."
-        }
-        if settings.saveToPhotos { saveToPhotos([take.id], quiet: true) }
+        return take
     }
 
-    /// Copies takes into the chosen iCloud Drive folder (BestTake Inbox).
-    func send(_ ids: [UUID]) {
+    func setInBatch(_ id: UUID, _ inBatch: Bool) {
+        guard let index = takes.firstIndex(where: { $0.id == id }), !takes[index].sent else { return }
+        takes[index].inBatch = inBatch ? true : nil
+    }
+
+    /// Imports only takes explicitly selected by the user.
+    func send(_ ids: [UUID], completion: ((Bool) -> Void)? = nil) {
         guard SaveFolder.resolve() != nil else {
             banner = "Choose your BestTake Inbox folder in Settings first."
+            completion?(false)
             return
         }
-        let items = takes.filter { ids.contains($0.id) }
-        guard !items.isEmpty else { return }
+        let items = takes.filter { ids.contains($0.id) && !$0.sent && !sendingIDs.contains($0.id) }
+        guard !items.isEmpty else {
+            completion?(false)
+            return
+        }
+        sendingIDs.formUnion(items.map(\.id))
         DispatchQueue.global(qos: .userInitiated).async {
             var done: [UUID] = []
             var failure: String?
@@ -165,15 +176,24 @@ final class AppStore: ObservableObject {
                 }
             }
             DispatchQueue.main.async {
-                for id in done {
-                    if let i = self.takes.firstIndex(where: { $0.id == id }) { self.takes[i].sent = true }
+                let sent = Set(done)
+                if !sent.isEmpty {
+                    self.takes = self.takes.map { take in
+                        guard sent.contains(take.id) else { return take }
+                        var result = take
+                        result.sent = true
+                        result.inBatch = nil
+                        return result
+                    }
                 }
+                self.sendingIDs.subtract(items.map(\.id))
                 let folder = self.folderName ?? "BestTake Inbox"
                 if let failure {
                     self.banner = "Couldn't save to \(folder): \(failure)"
                 } else {
                     self.banner = done.count == 1 ? "Saved to \(folder)" : "\(done.count) takes saved to \(folder)"
                 }
+                completion?(failure == nil)
             }
         }
     }
@@ -199,10 +219,11 @@ final class AppStore: ObservableObject {
 
     /// Removes takes from this phone only. Copies already in BestTake Inbox stay.
     func delete(_ ids: [UUID]) {
-        for take in takes where ids.contains(take.id) {
+        let deletable = Set(ids).subtracting(sendingIDs)
+        for take in takes where deletable.contains(take.id) {
             try? FileManager.default.removeItem(at: AppStore.fileURL(take))
         }
-        takes.removeAll { ids.contains($0.id) }
+        takes.removeAll { deletable.contains($0.id) }
     }
 
     // MARK: Save folder
@@ -214,10 +235,8 @@ final class AppStore: ObservableObject {
             if url.lastPathComponent != "BestTake Inbox" {
                 banner = "Saved. Heads up: BestTake watches a folder named “BestTake Inbox”."
             } else {
-                banner = "Takes will save to BestTake Inbox"
+                banner = "BestTake Inbox is ready"
             }
-            let unsent = takes.filter { !$0.sent }.map(\.id)
-            if !unsent.isEmpty { send(unsent) }
         } catch {
             banner = "Couldn't use that folder. \(error.localizedDescription)"
         }

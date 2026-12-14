@@ -93,32 +93,157 @@ struct TakeRow: View {
     }
 }
 
+struct ReviewTakeView: View {
+    let take: Take
+    let close: () -> Void
+    @EnvironmentObject private var store: AppStore
+    @State private var player = AVPlayer()
+    @State private var confirmRetake = false
+    @State private var isSending = false
+
+    var body: some View {
+        VStack(spacing: 14) {
+            HStack {
+                VStack(alignment: .leading, spacing: 4) {
+                    Text("Review Take").font(BT.font(24, .bold)).foregroundStyle(FT.ink)
+                    Text(take.label).font(BT.font(14)).foregroundStyle(FT.dim).lineLimit(1)
+                }
+                Spacer()
+                Text("\(formatDuration(take.duration)) · \(String(format: "%.1f MB", Double(take.bytes) / 1_000_000))")
+                    .font(BT.font(13, .semibold))
+                    .foregroundStyle(FT.dim)
+                    .monospacedDigit()
+            }
+
+            GeometryReader { geometry in
+                VideoPlayer(player: player)
+                    .frame(width: min(geometry.size.width, geometry.size.height * 9 / 16),
+                           height: geometry.size.height)
+                    .clipShape(RoundedRectangle(cornerRadius: 20))
+                    .overlay { RoundedRectangle(cornerRadius: 20).strokeBorder(FT.border) }
+                    .frame(maxWidth: .infinity, maxHeight: .infinity)
+            }
+
+            HStack(spacing: 8) {
+                actionButton("Retake", icon: "arrow.counterclockwise") { confirmRetake = true }
+                actionButton("Add to Batch", icon: "square.stack") {
+                    store.setInBatch(take.id, true)
+                    keepAndClose(message: "Added to Batch")
+                }
+            }
+            HStack(spacing: 8) {
+                actionButton("Save Draft", icon: "tray") { keepAndClose(message: "Saved to Drafts") }
+                actionButton(isSending ? "Sending…" : "Send to BestTake", icon: "paperplane", primary: true) {
+                    player.pause()
+                    isSending = true
+                    store.send([take.id]) { success in
+                        isSending = false
+                        if success { keepAndClose() }
+                    }
+                }
+            }
+        }
+        .disabled(isSending)
+        .padding(.horizontal, 18)
+        .padding(.vertical, 16)
+        .frame(maxWidth: .infinity, maxHeight: .infinity)
+        .background(FT.bg.ignoresSafeArea())
+        .onAppear { player.replaceCurrentItem(with: AVPlayerItem(url: store.fileURL(take))) }
+        .onDisappear {
+            player.pause()
+            player.replaceCurrentItem(with: nil)
+        }
+        .confirmationDialog("Discard this take and return to the camera?", isPresented: $confirmRetake,
+                            titleVisibility: .visible) {
+            Button("Discard and Retake", role: .destructive) {
+                player.pause()
+                player.replaceCurrentItem(with: nil)
+                store.delete([take.id])
+                close()
+            }
+        }
+    }
+
+    private func actionButton(_ title: String, icon: String, primary: Bool = false,
+                              action: @escaping () -> Void) -> some View {
+        Button(action: action) {
+            Label(title, systemImage: icon)
+                .font(BT.font(14, .semibold))
+                .multilineTextAlignment(.center)
+                .foregroundStyle(primary ? FT.onPink : FT.ink)
+                .frame(maxWidth: .infinity, minHeight: 50)
+                .padding(.horizontal, 4)
+                .background(primary ? FT.pink : FT.card, in: RoundedRectangle(cornerRadius: 14))
+                .overlay { RoundedRectangle(cornerRadius: 14).strokeBorder(primary ? Color.clear : FT.border) }
+        }
+        .buttonStyle(.plain)
+    }
+
+    private func keepAndClose(message: String? = nil) {
+        player.pause()
+        if store.settings.saveToPhotos { store.saveToPhotos([take.id], quiet: true) }
+        if let message { store.banner = message }
+        close()
+    }
+}
+
 struct TakesPanel: View {
+    enum Section: String, CaseIterable, Identifiable {
+        case drafts = "Drafts", batch = "Batch", sent = "Sent"
+        var id: Self { self }
+    }
+
     @EnvironmentObject var store: AppStore
     @Environment(\.dismiss) private var dismiss
     var onRerecord: (Take) -> Void
 
+    @State private var section: Section = .drafts
     @State private var selected: Set<UUID> = []
     @State private var playing: Take?
     @State private var confirmDelete = false
 
-    private var unsentIDs: [UUID] { store.takes.filter { !$0.sent }.map(\.id) }
+    private var visibleTakes: [Take] {
+        store.takes.filter { take in
+            switch section {
+            case .drafts: !take.sent && take.inBatch != true
+            case .batch: !take.sent && take.inBatch == true
+            case .sent: take.sent
+            }
+        }
+    }
+
+    private var sendableIDs: [UUID] {
+        guard section != .sent else { return [] }
+        return visibleTakes.filter {
+            !store.sendingIDs.contains($0.id) && (selected.contains($0.id) || (section == .batch && selected.isEmpty))
+        }.map(\.id)
+    }
 
     var body: some View {
         VStack(spacing: 0) {
             HStack(spacing: 10) {
                 Text("Your takes").font(.system(size: 19, weight: .bold)).foregroundStyle(FT.ink)
                 Spacer()
-                Button("Select new") { selected = Set(unsentIDs) }.buttonStyle(PillButtonStyle(filled: false))
+                Button("Select all") { selected = Set(visibleTakes.map(\.id)) }
+                    .buttonStyle(PillButtonStyle(filled: false))
+                    .disabled(visibleTakes.isEmpty)
                 Button("Done") { dismiss() }.buttonStyle(PillButtonStyle())
             }
             .padding(.horizontal, 18)
             .padding(.top, 22)
             .padding(.bottom, 14)
 
-            if store.takes.isEmpty {
+            Picker("Take status", selection: $section) {
+                ForEach(Section.allCases) { section in Text(section.rawValue).tag(section) }
+            }
+            .pickerStyle(.segmented)
+            .padding(.horizontal, 18)
+            .padding(.bottom, 14)
+            .onChange(of: section) { selected = [] }
+
+            if visibleTakes.isEmpty {
                 Spacer()
-                Text("No takes yet. Record one and it shows up here.")
+                Text("No \(section == .sent ? "sent takes" : section.rawValue.lowercased()) yet.")
                     .font(.system(size: 15))
                     .foregroundStyle(FT.dim)
                     .multilineTextAlignment(.center)
@@ -127,7 +252,7 @@ struct TakesPanel: View {
             } else {
                 ScrollView {
                     LazyVStack(spacing: 10) {
-                        ForEach(store.takes) { take in
+                        ForEach(visibleTakes) { take in
                             TakeRow(take: take,
                                     url: store.fileURL(take),
                                     selected: selected.contains(take.id),
@@ -141,24 +266,21 @@ struct TakesPanel: View {
             }
 
             VStack(spacing: 8) {
-                Button {
-                    let ids = selected.isEmpty ? unsentIDs : Array(selected)
-                    store.send(ids)
-                    selected = []
-                } label: {
-                    VStack(spacing: 1) {
-                        Text(selected.isEmpty ? "Add unsent to projects" : "Send \(selected.count) to BestTake")
-                            .font(.system(size: 17, weight: .bold))
-                        Text("Adds them to your BestTake projects")
-                            .font(.system(size: 12, weight: .medium))
-                            .opacity(0.75)
+                if section != .sent {
+                    Button {
+                        store.send(sendableIDs)
+                        selected = []
+                    } label: {
+                        Text(section == .batch && selected.isEmpty ? "Send Batch to BestTake" : "Send Selected to BestTake")
+                            .font(.system(size: 16, weight: .bold))
+                            .foregroundStyle(FT.onPink)
+                            .frame(maxWidth: .infinity, minHeight: 52)
+                            .background(FT.pink, in: RoundedRectangle(cornerRadius: 16))
                     }
-                    .foregroundStyle(FT.onPink)
-                    .frame(maxWidth: .infinity)
-                    .frame(height: 58)
-                    .background(RoundedRectangle(cornerRadius: 18).fill(FT.pink))
+                    .buttonStyle(.plain)
+                    .opacity(sendableIDs.isEmpty ? 0.45 : 1)
+                    .disabled(sendableIDs.isEmpty)
                 }
-                .buttonStyle(.plain)
 
                 HStack(spacing: 8) {
                     ghostButton("Save to Photos", color: FT.ink) { store.saveToPhotos(Array(selected)) }
@@ -212,6 +334,8 @@ struct TakePlayer: View {
     @Environment(\.dismiss) private var dismiss
     @State private var player = AVPlayer()
 
+    private var currentTake: Take { store.takes.first { $0.id == take.id } ?? take }
+
     var body: some View {
         VStack(spacing: 12) {
             HStack {
@@ -231,8 +355,16 @@ struct TakePlayer: View {
                     dismiss()
                 }
                 .buttonStyle(PillButtonStyle(filled: false))
-                if !take.sent {
-                    Button("Send") { store.send([take.id]) }.buttonStyle(PillButtonStyle(filled: false))
+                if !currentTake.sent {
+                    Menu("More") {
+                        Button("Send to BestTake") { store.send([take.id]) }
+                        Button(currentTake.inBatch == true ? "Move to Drafts" : "Add to Batch") {
+                            store.setInBatch(take.id, currentTake.inBatch != true)
+                            dismiss()
+                        }
+                    }
+                    .buttonStyle(PillButtonStyle(filled: false))
+                    .disabled(store.sendingIDs.contains(take.id))
                 }
                 Spacer()
                 Button("Re-record") {

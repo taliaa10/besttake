@@ -36,7 +36,7 @@ struct SettingsPanel: View {
                     Seg(options: [(0, "Off"), (3, "3s"), (5, "5s"), (10, "10s")], selection: $store.settings.countdown)
                 }
 
-                Text("Records 1080×1920 at up to 60 fps (HEVC, about \(Recorder.videoBitRate / 1_000_000) Mbps, AAC 48 kHz stereo). Each take stays on this phone and is copied to your BestTake Inbox automatically.")
+                Text("Records 1080×1920 at up to 60 fps (HEVC, about \(Recorder.videoBitRate / 1_000_000) Mbps, AAC 48 kHz stereo). Review each take before saving it on this phone or sending it to BestTake.")
                     .font(.system(size: 13))
                     .foregroundStyle(FT.dim)
                     .padding(.top, 14)

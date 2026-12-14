@@ -1,7 +1,7 @@
 #if os(iOS)
 import Foundation
 
-/// In BestTake, takes go straight into your BestTake projects (iCloud), no folder to pick.
+/// In BestTake, sending a take imports a copy into your BestTake projects.
 enum SaveFolder {
     static func store(_ url: URL) throws {}
     static func resolve() -> URL? { Library.shared.root }

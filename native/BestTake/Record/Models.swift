@@ -13,7 +13,7 @@ struct Script: Codable, Identifiable, Equatable {
 
     static let sample = Script(
         title: "How recording works (sample)",
-        body: "Hey! This is a sample script so you can see how the prompter moves. Tap play and the words scroll up slowly near the camera, so your eyes stay close to the lens. Use the minus and plus buttons to change the speed, and the two A buttons to change the text size. Paste your real script from Trakr, hit record, and every take lands in your BestTake Inbox automatically."
+        body: "Hey! This is a sample script so you can see how the prompter moves. Tap play and the words scroll up slowly near the camera, so your eyes stay close to the lens. Use the minus and plus buttons to change the speed, and the two A buttons to change the text size. Paste your real script from Trakr, hit record, then review your take before saving or sending it."
     )
 }
 
@@ -25,6 +25,7 @@ struct Take: Codable, Identifiable, Equatable {
     var duration: Double
     var bytes: Int64
     var sent = false
+    var inBatch: Bool? = nil
 }
 
 enum RetouchKey: String, CaseIterable, Identifiable, Codable {

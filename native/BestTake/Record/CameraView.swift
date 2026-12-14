@@ -53,6 +53,24 @@ struct CameraView: View {
 
             controls
         }
+        .allowsHitTesting(!cam.isFinishing && cam.reviewTake == nil)
+        .accessibilityHidden(cam.isFinishing || cam.reviewTake != nil)
+        .overlay {
+            if cam.isFinishing {
+                ProgressView("Preparing take…")
+                    .tint(FT.pink)
+                    .foregroundStyle(FT.ink)
+                    .padding(20)
+                    .ftCard()
+                    .frame(maxWidth: .infinity, maxHeight: .infinity)
+                    .background(Color.black.opacity(0.5).ignoresSafeArea())
+            } else if let take = cam.reviewTake {
+                ReviewTakeView(take: take) {
+                    cam.reviewTake = nil
+                    if scenePhase == .active { cam.start(front: store.settings.useFrontCamera) }
+                }
+            }
+        }
         .background(Color.black)
         .bannerOverlay()
         .onAppear(perform: appear)
@@ -63,6 +81,9 @@ struct CameraView: View {
         .onChange(of: store.settings.mirrorSaved) { cam.engine.setMirrorSaved(store.settings.mirrorSaved) }
         .onChange(of: store.settings.prompterSpeed) { prompter.speed = store.settings.prompterSpeed }
         .onChange(of: store.settings.prompterFontSize) { prompter.fontSize = store.settings.prompterFontSize }
+        .onChange(of: cam.reviewTake != nil) {
+            if cam.reviewTake != nil { cam.engine.stop() }
+        }
         .onChange(of: scenePhase) {
             if scenePhase == .background && cam.isRecording {
                 cam.stop(store: store, prompter: prompter)
@@ -271,7 +292,7 @@ struct CameraView: View {
     }
 
     private func disappear() {
-        if cam.isRecording { cam.stop(store: store, prompter: prompter) }
+        cam.stop(store: store, prompter: prompter)
         prompter.pause()
         cam.engine.stop()
         UIApplication.shared.isIdleTimerDisabled = false

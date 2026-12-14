@@ -121,7 +121,7 @@ struct HomeView: View {
     private var folderCard: some View {
         VStack(alignment: .leading, spacing: 8) {
             Text("Choose your BestTake Inbox").font(BT.font(16, .bold)).foregroundStyle(FT.ink)
-            Text("Pick iCloud Drive › BestTake Inbox once. Every take saves there automatically.")
+            Text("Choose where to send takes when you’re ready.")
                 .font(BT.font(13))
                 .foregroundStyle(FT.dim)
             FolderPickerButton(title: "Choose folder")
