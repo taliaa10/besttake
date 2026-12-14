@@ -108,13 +108,18 @@ final class BeautyProcessor {
 
         for face in faces {
             let box = VNImageRectForNormalizedRect(face.boundingBox, w, h)
-            // Skin: the face box, a little wider, stretched up over the forehead.
-            let skin = CGRect(x: box.minX - box.width * 0.06,
-                              y: box.minY - box.height * 0.04,
-                              width: box.width * 1.12,
-                              height: box.height * 1.32)
+            // Skin = your real face outline: the jawline Vision finds, closed over the top by a
+            // forehead dome up to about the hairline. Then pulled in a little from the edge, so
+            // smoothing never reaches the background, hair or pillow next to your face.
+            let outline = skinOutline(face, box: box)
             ctx.setFillColor(gray: 1, alpha: 1)
-            ctx.fillEllipse(in: skin)
+            ctx.addPath(outline)
+            ctx.fillPath()
+            ctx.setStrokeColor(gray: 0, alpha: 1)
+            ctx.setLineWidth(box.width * 0.07)
+            ctx.setLineJoin(.round)
+            ctx.addPath(outline)
+            ctx.strokePath()
 
             guard let lm = face.landmarks else { continue }
             ctx.setFillColor(gray: 0, alpha: 1)
@@ -142,10 +147,33 @@ final class BeautyProcessor {
         let small = CIImage(cgImage: cg)
         let scale = BeautyProcessor.outSize.width / maskSize.width
         return small.clampedToExtent()
-            .applyingGaussianBlur(sigma: 4)
+            .applyingGaussianBlur(sigma: 2.2)
             .cropped(to: small.extent)
             .transformed(by: CGAffineTransform(scaleX: scale, y: scale))
             .cropped(to: CGRect(origin: .zero, size: BeautyProcessor.outSize))
+    }
+
+    /// The face's outline in mask pixels: jawline (ear to chin to ear) + a dome over the forehead.
+    private func skinOutline(_ face: VNFaceObservation, box: CGRect) -> CGPath {
+        let path = CGMutablePath()
+        guard let lm = face.landmarks, let contour = lm.faceContour, contour.pointCount > 4 else {
+            path.addEllipse(in: box.insetBy(dx: box.width * 0.04, dy: 0).offsetBy(dx: 0, dy: box.height * 0.06))
+            return path
+        }
+        let jaw = contour.pointsInImage(imageSize: maskSize)
+        let brows = (lm.leftEyebrow?.pointsInImage(imageSize: maskSize) ?? []) + (lm.rightEyebrow?.pointsInImage(imageSize: maskSize) ?? [])
+        let chinY = jaw.map(\.y).min() ?? box.minY
+        let browY = brows.map(\.y).max() ?? box.maxY
+        let top = min(browY + (browY - chinY) * 0.34, box.maxY + box.height * 0.28)   // about the hairline
+        guard let first = jaw.first, let last = jaw.last else { return path }
+        path.addLines(between: jaw)
+        // up the far temple, over the forehead, down the near temple
+        let lift = (top - max(first.y, last.y)) * 1.3
+        path.addCurve(to: first,
+                      control1: CGPoint(x: last.x, y: last.y + lift),
+                      control2: CGPoint(x: first.x, y: first.y + lift))
+        path.closeSubpath()
+        return path
     }
 
     // MARK: Per-frame processing
@@ -178,9 +206,9 @@ final class BeautyProcessor {
         // Detail is only protected where there's a STRONG edge (nostrils, hairline, stray hair),
         // found on a pre-blurred copy so pores themselves don't count as "edges".
         if smooth > 0.01, let mask {
-            let fine = blur(img, sigma: 3 + 5 * smooth, extent: extent)
+            let fine = blur(img, sigma: 2 + 4 * smooth, extent: extent)
             let edgeMap = edgeLuminance(of: img, extent: extent)
-            let flat = flatness(edgeMap, threshold: 0.05, amount: 0.95 * smooth)
+            let flat = flatness(edgeMap, threshold: 0.045, amount: 0.9 * smooth)
             let skinMask = flat
                 .applyingFilter("CIMultiplyCompositing", parameters: [kCIInputBackgroundImageKey: mask])
                 .cropped(to: extent)
@@ -190,11 +218,11 @@ final class BeautyProcessor {
 
             // Smooth, part 2: smile lines and under-eye creases.
             // A wide, soft copy that can only LIGHTEN, so dark creases fade but nothing gets darker.
-            let soft = blur(img, sigma: 14 + 10 * smooth, extent: extent)
+            let soft = blur(img, sigma: 10 + 8 * smooth, extent: extent)
             let lifted = soft
                 .applyingFilter("CILightenBlendMode", parameters: [kCIInputBackgroundImageKey: img])
                 .cropped(to: extent)
-            let creaseMask = flatness(edgeMap, threshold: 0.09, amount: 0.6 * smooth)
+            let creaseMask = flatness(edgeMap, threshold: 0.08, amount: 0.45 * smooth)
                 .applyingFilter("CIMultiplyCompositing", parameters: [kCIInputBackgroundImageKey: mask])
                 .cropped(to: extent)
             img = lifted

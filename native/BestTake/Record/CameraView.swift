@@ -88,12 +88,11 @@ struct CameraView: View {
             let prompterHeight = geo.size.height * 0.30
             ZStack(alignment: .top) {
                 if showRetouch {
-                    VStack {
-                        Spacer()
-                        RetouchPanel(selectedKey: $retouchKey, beforeHeld: $beforeHeld) {
-                            showRetouch = false
-                        }
+                    RetouchPanel(selectedKey: $retouchKey, beforeHeld: $beforeHeld) {
+                        withAnimation(.easeOut(duration: 0.2)) { showRetouch = false }
                     }
+                    .frame(maxWidth: .infinity, maxHeight: .infinity)
+                    .transition(.move(edge: .bottom).combined(with: .opacity))
                 } else {
                     if store.settings.showPrompter {
                         PrompterCard(prompter: prompter, script: store.currentScript, height: prompterHeight)
@@ -147,7 +146,7 @@ struct CameraView: View {
                 if !cam.isRecording { close() }
             }
             RailButton(icon: "sparkles", label: "Retouch", active: store.preset != .off) {
-                showRetouch = true
+                withAnimation(.easeOut(duration: 0.22)) { showRetouch = true }
             }
             RailButton(icon: "text.alignleft", label: "Scripts") { panel = .scripts }
             RailButton(icon: store.settings.showPrompter ? "eye" : "eye.slash",
