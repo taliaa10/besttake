@@ -38,7 +38,7 @@ struct BestTakeApp: App {
 enum HomeTab: String, CaseIterable, Identifiable {
     case record = "Record", talkingHeads = "Talking heads", textPosts = "Text posts"
     var id: String { rawValue }
-    static var available: [HomeTab] { isPhone ? [.talkingHeads, .record, .textPosts] : [.talkingHeads, .textPosts] }
+    static var available: [HomeTab] { isPhone ? [.record, .talkingHeads, .textPosts] : [.talkingHeads, .textPosts] }
     /// Short names for the iPhone's bottom bar.
     var short: String { self == .talkingHeads ? "Talking" : self == .textPosts ? "Text" : "Record" }
     var icon: String { self == .talkingHeads ? "person.wave.2" : self == .textPosts ? "textformat" : "record.circle" }
