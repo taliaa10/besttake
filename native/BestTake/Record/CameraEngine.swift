@@ -4,7 +4,7 @@ import CoreImage
 import UIKit
 
 /// The camera itself. Uses the iPhone's own image pipeline (noise reduction,
-/// auto exposure, video HDR, stabilization), locked to a steady 30 fps.
+/// auto exposure, video HDR, stabilization), configured for up to 60 fps.
 /// Every frame goes through the retouch, then to the screen and (while recording) to the file.
 final class CameraEngine: NSObject, AVCaptureVideoDataOutputSampleBufferDelegate, AVCaptureAudioDataOutputSampleBufferDelegate {
     let session = AVCaptureSession()
@@ -32,6 +32,7 @@ final class CameraEngine: NSObject, AVCaptureVideoDataOutputSampleBufferDelegate
     private var retouchOn = true
     private var mirrorSaved = false
     private var isFront = true
+    private var captureFrameRate = 30
     private var cameraDescription = "starting camera"
 
     // Shared between the video and audio queues, so it's guarded by a lock.
@@ -45,6 +46,7 @@ final class CameraEngine: NSObject, AVCaptureVideoDataOutputSampleBufferDelegate
     private var frames = 0
     private var drops: [String: Int] = [:]
     private var fpsWindowStart = CACurrentMediaTime()
+    private var lastFrameTime: CFTimeInterval?
 
     override init() {
         preview = PreviewRenderer(processor: processor)
@@ -164,7 +166,7 @@ final class CameraEngine: NSObject, AVCaptureVideoDataOutputSampleBufferDelegate
         }
         session.addInput(input)
         videoInput = input
-        let description = applyBestFormat(to: device)
+        let (description, frameRate) = applyBestFormat(to: device)
 
         if let connection = videoOutput.connection(with: .video) {
             if connection.isVideoRotationAngleSupported(90) { connection.videoRotationAngle = 90 }
@@ -187,39 +189,43 @@ final class CameraEngine: NSObject, AVCaptureVideoDataOutputSampleBufferDelegate
         stateLock.lock()
         isFront = front
         cameraDescription = description
+        captureFrameRate = frameRate
         stateLock.unlock()
     }
 
-    /// Picks a 1920x1080 camera format that can do 30 fps, preferring ones with video HDR.
-    private func applyBestFormat(to device: AVCaptureDevice) -> String {
+    /// Use native 1080p at 60 fps when available to avoid resizing a 4K frame on every callback.
+    private func applyBestFormat(to device: AVCaptureDevice) -> (String, Int) {
         let fullRange = kCVPixelFormatType_420YpCbCr8BiPlanarFullRange
         let candidates = device.formats.filter { format in
-            let d = CMVideoFormatDescriptionGetDimensions(format.formatDescription)
-            let does30 = format.videoSupportedFrameRateRanges.contains { $0.minFrameRate <= 30 && $0.maxFrameRate >= 30 }
-            let is4K = d.width == 3840 && d.height == 2160
-            let is1080 = d.width == 1920 && d.height == 1080
-            return (is4K || is1080) && does30
+            let size = CMVideoFormatDescriptionGetDimensions(format.formatDescription)
+            return (size.width == 3840 && size.height == 2160) || (size.width == 1920 && size.height == 1080)
         }
-        // Prefer 4K: shrinking 4K down to 1080x1920 is noticeably sharper than native 1080p.
-        // Widest view first (so it's never zoomed in), then 4K, HDR, full range.
-        func score(_ f: AVCaptureDevice.Format) -> Int {
-            var s = Int(f.videoFieldOfView.rounded()) * 100
-            if CMVideoFormatDescriptionGetDimensions(f.formatDescription).width == 3840 { s += 8 }
-            if f.isVideoHDRSupported { s += 4 }
-            if CMFormatDescriptionGetMediaSubType(f.formatDescription) == fullRange { s += 2 }
-            return s
+        func supports(_ format: AVCaptureDevice.Format, fps: Double) -> Bool {
+            format.videoSupportedFrameRateRanges.contains { $0.minFrameRate <= fps && $0.maxFrameRate >= fps }
         }
-        guard let format = candidates.max(by: { score($0) < score($1) }) else {
-            return "cam default"
+        func score(_ format: AVCaptureDevice.Format) -> Int {
+            var value = Int(format.videoFieldOfView.rounded()) * 100
+            if CMVideoFormatDescriptionGetDimensions(format.formatDescription).width == 3840 { value += 8 }
+            if format.isVideoHDRSupported { value += 4 }
+            if CMFormatDescriptionGetMediaSubType(format.formatDescription) == fullRange { value += 2 }
+            return value
+        }
+        let motionFormats = candidates.filter {
+            CMVideoFormatDescriptionGetDimensions($0.formatDescription).width == 1920 && supports($0, fps: 60)
+        }
+        let frameRate = motionFormats.isEmpty ? 30 : 60
+        let formats = motionFormats.isEmpty ? candidates.filter { supports($0, fps: 30) } : motionFormats
+        guard let format = formats.max(by: { score($0) < score($1) }) else {
+            return ("cam default", 30)
         }
 
         var hdr = false
         do {
             try device.lockForConfiguration()
             device.activeFormat = format
-            let thirty = CMTime(value: 1, timescale: 30)
-            device.activeVideoMinFrameDuration = thirty
-            device.activeVideoMaxFrameDuration = thirty
+            let duration = CMTime(value: 1, timescale: Int32(frameRate))
+            device.activeVideoMinFrameDuration = duration
+            device.activeVideoMaxFrameDuration = duration
             device.videoZoomFactor = device.minAvailableVideoZoomFactor
             if format.supportedColorSpaces.contains(.sRGB) { device.activeColorSpace = .sRGB }
             if format.isVideoHDRSupported {
@@ -238,11 +244,11 @@ final class CameraEngine: NSObject, AVCaptureVideoDataOutputSampleBufferDelegate
             device.isSubjectAreaChangeMonitoringEnabled = false
             device.unlockForConfiguration()
         } catch {
-            return "cam setup failed"
+            return ("cam setup failed", 30)
         }
         let dims = CMVideoFormatDescriptionGetDimensions(format.formatDescription)
         let source = dims.width == 3840 ? "4K" : "1080p"
-        return "cam \(source)@30 → 1080×1920 · \(hdr ? "HDR on" : "HDR n/a")"
+        return ("cam \(source)@\(frameRate) → 1080×1920 · \(hdr ? "HDR on" : "HDR n/a")", frameRate)
     }
 
     // MARK: Focus / exposure
@@ -294,7 +300,10 @@ final class CameraEngine: NSObject, AVCaptureVideoDataOutputSampleBufferDelegate
             spatialURL = FileManager.default.temporaryDirectory
                 .appendingPathComponent(url.deletingPathExtension().lastPathComponent + "_spatial.mp4")
         }
-        let rec = try Recorder(url: url, spatialURL: spatialURL, foaSettings: foaSettings)
+        stateLock.lock()
+        let frameRate = captureFrameRate
+        stateLock.unlock()
+        let rec = try Recorder(url: url, frameRate: frameRate, spatialURL: spatialURL, foaSettings: foaSettings)
         recorderLock.lock()
         _recorder = rec
         audioChunks = 0
@@ -330,7 +339,7 @@ final class CameraEngine: NSObject, AVCaptureVideoDataOutputSampleBufferDelegate
             }
             return
         }
-        guard let source = CMSampleBufferGetImageBuffer(sampleBuffer), let pool else { return }
+        guard let source = CMSampleBufferGetImageBuffer(sampleBuffer) else { return }
         let time = CMSampleBufferGetPresentationTimeStamp(sampleBuffer)
 
         stateLock.lock()
@@ -339,6 +348,7 @@ final class CameraEngine: NSObject, AVCaptureVideoDataOutputSampleBufferDelegate
         let front = isFront
         let mirrorOutput = mirrorSaved && isFront
         let description = cameraDescription
+        let frameRate = captureFrameRate
         stateLock.unlock()
 
         // If the camera hands us a sideways (landscape) frame, turn it upright ourselves.
@@ -347,31 +357,43 @@ final class CameraEngine: NSObject, AVCaptureVideoDataOutputSampleBufferDelegate
         let orientation: CGImagePropertyOrientation = sideways ? (front ? .left : .right) : .up
         let upright = CIImage(cvPixelBuffer: source, options: [.colorSpace: NSNull()]).oriented(orientation)
 
-        if on { processor.trackFaces(in: upright) }
+        if on { processor.trackFaces(in: upright, frameRate: frameRate) }
         var image = processor.process(upright, settings: settings, enabled: on)
         if mirrorOutput {
             image = image.transformed(by: CGAffineTransform(a: -1, b: 0, c: 0, d: 1, tx: BeautyProcessor.outSize.width, ty: 0))
         }
 
-        var outBuffer: CVPixelBuffer?
-        CVPixelBufferPoolCreatePixelBuffer(kCFAllocatorDefault, pool, &outBuffer)
-        guard let out = outBuffer else { return }
-        CVBufferSetAttachment(out, kCVImageBufferColorPrimariesKey, kCVImageBufferColorPrimaries_ITU_R_709_2, .shouldPropagate)
-        CVBufferSetAttachment(out, kCVImageBufferTransferFunctionKey, kCVImageBufferTransferFunction_ITU_R_709_2, .shouldPropagate)
-        CVBufferSetAttachment(out, kCVImageBufferYCbCrMatrixKey, kCVImageBufferYCbCrMatrix_ITU_R_709_2, .shouldPropagate)
-        processor.render(image, to: out)
+        if let recorder, let pool {
+            var outBuffer: CVPixelBuffer?
+            CVPixelBufferPoolCreatePixelBuffer(kCFAllocatorDefault, pool, &outBuffer)
+            if let out = outBuffer {
+                CVBufferSetAttachment(out, kCVImageBufferColorPrimariesKey, kCVImageBufferColorPrimaries_ITU_R_709_2, .shouldPropagate)
+                CVBufferSetAttachment(out, kCVImageBufferTransferFunctionKey, kCVImageBufferTransferFunction_ITU_R_709_2, .shouldPropagate)
+                CVBufferSetAttachment(out, kCVImageBufferYCbCrMatrixKey, kCVImageBufferYCbCrMatrix_ITU_R_709_2, .shouldPropagate)
+                if processor.render(image, to: out) {
+                    recorder.appendVideo(out, at: time)
+                    image = CIImage(cvPixelBuffer: out, options: [.colorSpace: NSNull()])
+                }
+            }
+        }
+        // While idle, render directly to the display instead of producing a recording buffer.
+        preview.push(image, mirrored: front && !mirrorOutput)
 
-        recorder?.appendVideo(out, at: time)
-        // Front camera preview is mirrored like a mirror; the saved file is not (unless you turn that on).
-        preview.push(CIImage(cvPixelBuffer: out, options: [.colorSpace: NSNull()]), mirrored: front && !mirrorOutput)
-
-        frames += 1
         let now = CACurrentMediaTime()
+        if lastFrameTime.map({ now - $0 > 1 }) ?? true {
+            // Leave time away from the camera out of the next FPS sample.
+            fpsWindowStart = now
+            frames = 0
+            drops.removeAll()
+        } else {
+            frames += 1
+        }
+        lastFrameTime = now
         if now - fpsWindowStart >= 1 {
             let fps = Double(frames) / (now - fpsWindowStart)
             frames = 0
             fpsWindowStart = now
-            var text = "\(description) · \(Int(fps.rounded())) fps · HEVC 8 Mbps" + (canRecordSpatial ? " · studio mic" : "")
+            var text = "\(description) · \(Int(fps.rounded())) fps · HEVC \(Recorder.videoBitRate / 1_000_000) Mbps" + (canRecordSpatial ? " · studio mic" : "")
             recorderLock.lock()
             let recording = _recorder != nil
             let heardAudio = audioChunks > 0

@@ -6,15 +6,12 @@ import CoreImage
 /// Draws the retouched frames on screen with Metal (fast, full resolution).
 final class PreviewRenderer: NSObject, MTKViewDelegate {
     let device: MTLDevice
-    weak var view: MTKView?
 
     private let context: CIContext
     private let queue: MTLCommandQueue
     private let lock = NSLock()
     private var image: CIImage?
     private var mirrored = false
-    private var drawPending = false
-    private let displaySpace = CGColorSpace(name: CGColorSpace.sRGB)!
 
     init(processor: BeautyProcessor) {
         device = processor.device
@@ -27,17 +24,7 @@ final class PreviewRenderer: NSObject, MTKViewDelegate {
         lock.lock()
         image = newImage
         mirrored = newMirrored
-        let alreadyPending = drawPending
-        drawPending = true
         lock.unlock()
-        guard !alreadyPending else { return }
-        DispatchQueue.main.async { [weak self] in
-            guard let self else { return }
-            self.lock.lock()
-            self.drawPending = false
-            self.lock.unlock()
-            self.view?.draw()
-        }
     }
 
     func mtkView(_ view: MTKView, drawableSizeWillChange size: CGSize) {}
@@ -45,6 +32,7 @@ final class PreviewRenderer: NSObject, MTKViewDelegate {
     func draw(in view: MTKView) {
         lock.lock()
         let img = image
+        image = nil
         let mirror = mirrored
         lock.unlock()
         guard let img, let drawable = view.currentDrawable, let commandBuffer = queue.makeCommandBuffer() else { return }
@@ -80,12 +68,12 @@ struct CameraPreview: UIViewRepresentable {
         let v = MTKView(frame: .zero, device: renderer.device)
         v.framebufferOnly = false
         v.colorPixelFormat = .bgra8Unorm
-        v.isPaused = true
+        v.preferredFramesPerSecond = 60
+        v.isPaused = false
         v.enableSetNeedsDisplay = false
         v.delegate = renderer
         v.backgroundColor = .black
         v.clearColor = MTLClearColor(red: 0, green: 0, blue: 0, alpha: 1)
-        renderer.view = v
         return v
     }
 

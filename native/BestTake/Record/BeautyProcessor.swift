@@ -20,6 +20,7 @@ final class BeautyProcessor {
     private var faceMask: CIImage?
     private var misses = 0
     private var visionBusy = false
+    private var visionGeneration = 0
     private var frameCounter = 0
     private let maskSize = CGSize(width: 270, height: 480)
     private lazy var visionPool: CVPixelBufferPool? = {
@@ -49,30 +50,30 @@ final class BeautyProcessor {
 
     // MARK: Face tracking
 
-    /// Finds faces a few times a second on a small 360x640 copy of the upright frame,
-    /// so the camera's own (large) frames are released right away.
-    func trackFaces(in upright: CIImage) {
+    /// Sample at most ten frames per second without blocking the capture callback.
+    func trackFaces(in upright: CIImage, frameRate: Int) {
         frameCounter += 1
-        guard frameCounter % 3 == 0 else { return }
+        guard frameCounter % max(1, frameRate / 10) == 0 else { return }
         lock.lock()
         if visionBusy { lock.unlock(); return }
         visionBusy = true
+        let generation = visionGeneration
         lock.unlock()
-
-        guard let pool = visionPool else { lock.lock(); visionBusy = false; lock.unlock(); return }
-        var small: CVPixelBuffer?
-        CVPixelBufferPoolCreatePixelBuffer(kCFAllocatorDefault, pool, &small)
-        guard let buffer = small else { lock.lock(); visionBusy = false; lock.unlock(); return }
-        let e = upright.extent
-        let scale = min(360 / e.width, 640 / e.height)
-        let shrunk = upright
-            .transformed(by: CGAffineTransform(translationX: -e.minX, y: -e.minY).concatenating(CGAffineTransform(scaleX: scale, y: scale)))
-        let destination = CIRenderDestination(pixelBuffer: buffer)
-        destination.colorSpace = nil
-        if let task = try? context.startTask(toRender: shrunk, to: destination) { _ = try? task.waitUntilCompleted() }
 
         visionQueue.async { [weak self] in
             guard let self else { return }
+            defer {
+                self.lock.lock()
+                self.visionBusy = false
+                self.lock.unlock()
+            }
+            guard let pool = self.visionPool else { return }
+            var small: CVPixelBuffer?
+            CVPixelBufferPoolCreatePixelBuffer(kCFAllocatorDefault, pool, &small)
+            guard let buffer = small else { return }
+            let extent = CGRect(x: 0, y: 0, width: 360, height: 640)
+            guard self.render(self.fit(upright, to: extent), to: buffer) else { return }
+
             let request = VNDetectFaceLandmarksRequest()
             let handler = VNImageRequestHandler(cvPixelBuffer: buffer, orientation: .up, options: [:])
             try? handler.perform([request])
@@ -80,6 +81,8 @@ final class BeautyProcessor {
             let newMask = faces.isEmpty ? nil : self.drawMask(faces)
 
             self.lock.lock()
+            defer { self.lock.unlock() }
+            guard generation == self.visionGeneration else { return }
             if let newMask {
                 self.faceMask = newMask
                 self.misses = 0
@@ -87,14 +90,14 @@ final class BeautyProcessor {
                 self.misses += 1
                 if self.misses > 4 { self.faceMask = nil }
             }
-            self.visionBusy = false
-            self.lock.unlock()
         }
     }
 
     func clearFaces() {
         lock.lock()
         faceMask = nil
+        misses = 0
+        visionGeneration += 1
         lock.unlock()
     }
 
@@ -357,11 +360,15 @@ final class BeautyProcessor {
         return scaled.transformed(by: CGAffineTransform(translationX: tx, y: ty)).cropped(to: extent)
     }
 
-    func render(_ image: CIImage, to buffer: CVPixelBuffer) {
+    func render(_ image: CIImage, to buffer: CVPixelBuffer) -> Bool {
         let destination = CIRenderDestination(pixelBuffer: buffer)
         destination.colorSpace = nil
-        if let task = try? context.startTask(toRender: image, to: destination) {
-            _ = try? task.waitUntilCompleted()
+        do {
+            let task = try context.startTask(toRender: image, to: destination)
+            _ = try task.waitUntilCompleted()
+            return true
+        } catch {
+            return false
         }
     }
 }

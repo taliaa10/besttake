@@ -2,11 +2,14 @@
 import AVFoundation
 import VideoToolbox
 
-/// Writes one take: HEVC 1080x1920, constant 30 fps, ~8 Mbps (matches how TikTok's own camera saves video), AAC 48 kHz stereo.
-/// Frames are placed on an exact 1/30 s grid. If the camera drops a frame,
+/// Writes one take: HEVC 1080x1920, constant capture frame rate, ~12 Mbps, AAC 48 kHz stereo.
+/// Frames are placed on the capture frame grid. If the camera drops a frame,
 /// the previous frame is repeated so the file stays constant frame rate and in sync.
 final class Recorder {
+    static let videoBitRate = 12_000_000
+
     let url: URL
+    private let frameRate: Int
     private let writer: AVAssetWriter
     private let videoInput: AVAssetWriterInput
     private let audioInput: AVAssetWriterInput
@@ -31,8 +34,9 @@ final class Recorder {
         }
     }
 
-    init(url: URL, spatialURL: URL? = nil, foaSettings: [String: Any]? = nil) throws {
+    init(url: URL, frameRate: Int, spatialURL: URL? = nil, foaSettings: [String: Any]? = nil) throws {
         self.url = url
+        self.frameRate = frameRate
         if let spatialURL, let foaSettings {
             spatial = try? SpatialSidecar(url: spatialURL, foaSettings: foaSettings)
         } else {
@@ -53,9 +57,9 @@ final class Recorder {
                 AVVideoYCbCrMatrixKey: AVVideoYCbCrMatrix_ITU_R_709_2
             ],
             AVVideoCompressionPropertiesKey: [
-                AVVideoAverageBitRateKey: 8_000_000,
-                AVVideoExpectedSourceFrameRateKey: 30,
-                AVVideoMaxKeyFrameIntervalKey: 30,
+                AVVideoAverageBitRateKey: Self.videoBitRate,
+                AVVideoExpectedSourceFrameRateKey: frameRate,
+                AVVideoMaxKeyFrameIntervalKey: frameRate,
                 AVVideoProfileLevelKey: kVTProfileLevel_HEVC_Main_AutoLevel as String
             ]
         ]
@@ -122,13 +126,13 @@ final class Recorder {
         guard let start = startTime else { return }
 
         let elapsed = CMTimeGetSeconds(CMTimeSubtract(time, start))
-        let index = Int64((elapsed * 30).rounded())
+        let index = Int64((elapsed * Double(frameRate)).rounded())
         if index <= lastIndex { return }
 
-        // Fill any gap with the previous frame so the frame rate stays exactly 30.
+        // Fill any gap with the previous frame to maintain the selected frame cadence.
         if let previous = lastBuffer {
             var fill = lastIndex + 1
-            while fill < index && fill - lastIndex <= 15 {
+            while fill < index && fill - lastIndex <= Int64(frameRate / 2) {
                 write(previous, index: fill, start: start)
                 fill += 1
             }
@@ -141,7 +145,7 @@ final class Recorder {
 
     private func write(_ buffer: CVPixelBuffer, index: Int64, start: CMTime) {
         guard videoInput.isReadyForMoreMediaData else { return }
-        let pts = CMTimeAdd(start, CMTime(value: index * 20, timescale: 600))
+        let pts = CMTimeAdd(start, CMTime(value: index, timescale: Int32(frameRate)))
         adaptor.append(buffer, withPresentationTime: pts)
     }
 
@@ -176,11 +180,11 @@ final class Recorder {
             completion(nil, 0, nil)
             return
         }
-        let end = CMTimeAdd(start, CMTime(value: (lastIndex + 1) * 20, timescale: 600))
+        let end = CMTimeAdd(start, CMTime(value: lastIndex + 1, timescale: Int32(frameRate)))
         writer.endSession(atSourceTime: end)
         videoInput.markAsFinished()
         audioInput.markAsFinished()
-        let duration = Double(lastIndex + 1) / 30
+        let duration = Double(lastIndex + 1) / Double(frameRate)
         let writer = self.writer
         let url = self.url
         let spatial = self.spatial
