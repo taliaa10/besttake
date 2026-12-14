@@ -63,22 +63,23 @@ struct TextPostsView: View {
                         Button { makeDaily() } label: {
                             HStack(spacing: 8) {
                                 Image(systemName: "sparkles").font(.system(size: 16, weight: .semibold))
-                                Text(making ? "Making…" : "Make today's posts").font(BT.font(15, .bold)).lineLimit(1)
+                                Text(making ? "Making…" : "Make today's posts").font(BT.font(15, .bold)).lineLimit(1).fixedSize()
                             }
                             .foregroundStyle(BT.onAccent)
-                            .frame(maxWidth: .infinity).frame(height: 48)
+                            .padding(.horizontal, 18).frame(height: 44)
                             .background(RoundedRectangle(cornerRadius: 12).fill(BT.accent))
                             .contentShape(Rectangle())
                         }
                         .buttonStyle(.plain).disabled(making)
                         Button { openDaily() } label: {
                             Image(systemName: "slider.horizontal.3").font(.system(size: 17, weight: .semibold))
-                                .frame(width: 48, height: 48)
+                                .frame(width: 44, height: 44)
                                 .background(RoundedRectangle(cornerRadius: 12).fill(BT.surface))
                                 .overlay(RoundedRectangle(cornerRadius: 12).stroke(BT.border2))
                                 .contentShape(Rectangle())
                         }
                         .buttonStyle(.plain).accessibilityLabel("Make today's posts options")
+                        Spacer(minLength: 0)
                     }
                 }
             } else {
