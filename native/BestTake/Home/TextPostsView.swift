@@ -1,4 +1,7 @@
 import SwiftUI
+#if os(macOS)
+import AppKit
+#endif
 import UniformTypeIdentifiers
 import AVFoundation
 
@@ -15,7 +18,6 @@ struct TextPostsView: View {
     @State private var askingNewSection = false
     @State private var uploadTarget: UUID?? = nil  // .some(nil) = Unsorted
     @State private var uploading = false
-    @State private var importingWeb = false
     @State private var making = false
     @AppStorage("tpLibMode") private var libMode = "sections"
 
@@ -31,12 +33,6 @@ struct TextPostsView: View {
                 }
             }
         }
-        .background(EmptyView().fileImporter(isPresented: $importingWeb, allowedContentTypes: [.folder]) { r in
-            if case .success(let url) = r {
-                Toast.shared.show("Importing your clip library…")
-                library.importWebLibrary(from: url) { msg in Toast.shared.show(msg) }
-            }
-        })
         .fileImporter(isPresented: $uploading, allowedContentTypes: [.movie, .video, .mpeg4Movie, .quickTimeMovie], allowsMultipleSelection: true) { r in
             if case .success(let urls) = r { library.importClips(urls, section: uploadTarget ?? nil) }
         }
@@ -45,6 +41,24 @@ struct TextPostsView: View {
     }
 
     /// Today's "Make today's text posts" lands here and presses ✨ Make today's posts.
+    /// Mac: the standard Open window, starting at Documents › BestTake Library Export.
+    private func pickWebLibrary() {
+        #if os(macOS)
+        let panel = NSOpenPanel()
+        panel.canChooseDirectories = true
+        panel.canChooseFiles = false
+        panel.allowsMultipleSelection = false
+        panel.prompt = "Import"
+        panel.message = "Pick the “BestTake Library Export” folder (in Documents)"
+        let docs = FileManager.default.homeDirectoryForCurrentUser.appendingPathComponent("Documents")
+        let export = docs.appendingPathComponent("BestTake Library Export")
+        panel.directoryURL = FileManager.default.fileExists(atPath: export.path) ? export : docs
+        guard panel.runModal() == .OK, let url = panel.url else { return }
+        Toast.shared.show("Importing your clip library… (big libraries take a minute)")
+        library.importWebLibrary(from: url) { msg in Toast.shared.show(msg) }
+        #endif
+    }
+
     private func runPendingDaily() {
         guard HomeNav.shared.pendingDaily else { return }
         HomeNav.shared.pendingDaily = false
@@ -141,7 +155,7 @@ struct TextPostsView: View {
                     Button(selecting ? "Done" : "Select") { selecting.toggle(); selected = [] }.buttonStyle(BTButtonStyle(small: true))
                         .help("Select several clips")
                     Button("+ New section") { newSection() }.buttonStyle(BTButtonStyle(small: true))
-                    Button("Import from web app") { importingWeb = true }.buttonStyle(BTButtonStyle(small: true))
+                    Button("Import from web app") { pickWebLibrary() }.buttonStyle(BTButtonStyle(small: true))
                         .help("Pick Documents › BestTake Library Export (made by Export to native app in the web app)")
                 }
             }
