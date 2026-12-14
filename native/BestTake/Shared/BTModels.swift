@@ -25,7 +25,7 @@ struct BTSettings: Codable, Equatable {
         trakr = v(.trakr, nil); handle = v(.handle, "ms.lia_love"); tpStyle = v(.tpStyle, "outline"); fwDaily = v(.fwDaily, [:])
         tpDailyN = v(.tpDailyN, 1); tpDailyProduct = v(.tpDailyProduct, ""); tpDailyBtns = v(.tpDailyBtns, []); tpStarFirst = v(.tpStarFirst, true)
         learn = v(.learn, BTLearned()); renderQuality = v(.renderQuality, "high")
-        tpSounds = v(.tpSounds, BTTikTokSound.defaults); tpSoundLast = v(.tpSoundLast, [:]); brandTags = v(.brandTags, [:]); showcaseSyncedAt = v(.showcaseSyncedAt, nil)
+        tpSounds = v(.tpSounds, BTTikTokSound.defaults); tpSoundLast = v(.tpSoundLast, [:]); brandTags = v(.brandTags, [:]); showcaseSyncedAt = v(.showcaseSyncedAt, nil); uploadTest = v(.uploadTest, false)
     }
     var products: [BTProduct] = []
     var usualHashtags: String = ""
@@ -49,6 +49,7 @@ struct BTSettings: Codable, Equatable {
     var tpSoundLast: [String: Date] = [:]
     var brandTags: [String: String] = [:]   // hashtags added to every video for a brand
     var showcaseSyncedAt: Date?
+    var uploadTest = false                // uploader posts privately with no product
     var tiktokSounds: [String] = []       // "Sound to add in TikTok" names
     var exportHeight: Int = 1920          // Resolution: 1080×1920 (or 720×1280, 2160×3840)
     var exportFPS: Int = 30
@@ -125,6 +126,7 @@ struct BTReview: Codable, Equatable {
     var exportBase: String?
     var exportedAt: Date?
     var upload: String?               // waiting · drafted · failed
+    var uploadError: String?
 }
 
 enum BTStage: String, Codable { case editing, review, approved, exported }

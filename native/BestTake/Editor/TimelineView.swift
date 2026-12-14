@@ -14,7 +14,7 @@ struct TimelineView: View {
     private let rulerH: CGFloat = 24
     private let ovH: CGFloat = 28, capH: CGFloat = 24, sndH: CGFloat = 26
     private var vidH: CGFloat { compact ? 52 : 64 }
-    private var labelW: CGFloat { compact ? 64 : 84 }
+    private var labelW: CGFloat { compact ? 74 : 84 }
     private let gap: CGFloat = 4
 
     /// Packs overlapping items into rows (artifact: ovLanes).
@@ -77,8 +77,9 @@ struct TimelineView: View {
             }
             .font(BT.font(11)).foregroundStyle(BT.muted).frame(height: vidH)
         }
-        .padding(.leading, compact ? 10 : 16).padding(.bottom, 10)
+        .padding(.leading, compact ? 8 : 16).padding(.bottom, 10)
         .frame(width: labelW, alignment: .leading)
+        .lineLimit(1)
     }
 
     private func lanes(total: CGFloat, pps: CGFloat, contentW: CGFloat, textRows: [[BTTextOverlay]], picRows: [[PicItem]]) -> some View {

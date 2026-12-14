@@ -4,6 +4,7 @@
 ⬜ = not built yet · ✅ = done · — = not needed (web only)
 
 ## Feature log (newest first)
+- 2026-12-13: Native sync: phase 4. Uploader runs from the Mac app after Export all approved (Terminal, Test mode, drafted/failed chips, Run uploader), FirstTake inbox watcher on Mac, iPhone editor matched to mobile.js (control row, tool row, slide-up sheet), simulator build fixed (Cinematic only on device).
 - 2026-12-13: Native sync: phase 3. The editor matches the artifact: video lane at the bottom; artifact checkboxes, selects, sliders and pills; TikTok view rebuilt from ttview.js; every panel restyled. Also added: Trakr (Refresh, pickers, Copy vault), animated stickers, 5 text styles (one renderer for preview + export), learning from edits, Make today's posts (lineup, button names, ★ first), shot types, multi-clip slots + Pick copy + Next sound, products CSV sheets, brand hashtags, video quality, Quality inspector, export note for the uploader, Export all approved, artifact-style dialogs + progress box, full keyboard shortcuts. iPhone recordings bar removed on Mac too. Not yet: showcase sync (needs BMC Coach / TikTok Shop API), running the uploader from the app, sticker export check.
 - 2026-12-13: Native sync: phase 2 — AI cut engine (ported engine.js) + Apple on-device speech, transcript, captions, sounds (starter pack rendered from sounds.js recipes), quick actions, pictures, add/replace clip, trim, rotation, Trakr copy, Content folder export, demo editor. Not yet: shot types view + text styles in Text posts, Make today's options, quality inspector, hover preview, Claude-picked takes, product sheet import/download, showcase sync, learning from tweaks.
 - 2026-12-13: Native sync: phase 1 built and tested (iPhone + Mac). Not yet: AI cut + speech, captions, transcript, sounds library, Trakr copy, images/stickers, add/replace clip, trim handles.
@@ -28,14 +29,14 @@
 | Text posts: clip library in sections, shot types, build a post (multi-clip slots, Pick copy, Next sound, text styles), Make today's posts (lineup, button names, ★ first) | textposts.js | ✅ | ✅ |
 | Post details: caption, usual hashtags, product picker, link name (max 30) | app.js | ✅ | ✅ |
 | Products & settings (search, sheets CSV, video quality, brand hashtags, learning, content folder) | app.js | ✅ | ✅ |
-| Showcase sync (currently via BMC Coach; native → TikTok Shop API later) | showcase.js | ⬜ needs TikTok Shop API (LLC) | ⬜ needs TikTok Shop API (LLC) |
+| Showcase sync (currently via BMC Coach; native → TikTok Shop API later) | showcase.js | ⬜ use artifact Download sheet → Import sheet until the TikTok Shop API | ⬜ same |
 | Trakr: Refresh from Trakr, pickers (button/caption/post text), Copy vault (Add/Copy, CTAs, blocks) | trakr.js | ✅ | ✅ |
 | TikTok view overlay (preview-only For You layout) | ttview.js | ✅ | ✅ |
 | Quality inspector | app.js | ✅ | ✅ |
 | Export MP4 (resolution, frame rate, quality, encoder speed) | app.js | ✅ (AVFoundation) | ✅ (AVFoundation) |
 | Native FFmpeg renderer (HDR LUTs hlg/pq) | native.js, luts/ | ✅ (AVFoundation) | — |
-| FirstTake inbox: auto-import from iCloud "BestTake Inbox" | inbox.js | ⬜ | — (camera built in) |
-| Uploader → TikTok drafts (Chrome uploader now, Shop API switch later) | app.js | ✅ Content folder + Open drafts | ✅ Content folder + Open drafts |
+| FirstTake inbox: auto-import from iCloud "BestTake Inbox" | inbox.js | ✅ (pick the folder once) | — (camera built in) |
+| Uploader → TikTok drafts (Chrome uploader now, Shop API switch later) | app.js | ✅ runs after Export all approved (via Terminal), Test mode, drafted/failed status | ✅ exports; uploader runs on the Mac |
 | Phone layout (bottom tool row + slide-up sheets) | mobile.js | — | ✅ |
 | Desktop layout (icon rail + panels) | deskui.js | ✅ | — |
 | **New in native:** built-in camera (from FirstTake iOS) | — | — | ✅ |

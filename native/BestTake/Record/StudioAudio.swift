@@ -1,6 +1,8 @@
 #if os(iOS)
 import AVFoundation
+#if canImport(Cinematic) && !targetEnvironment(simulator)
 import Cinematic
+#endif
 
 /// After a take: applies Apple's Studio Audio Mix (the same one in the Camera app)
 /// to the spatial recording, evens out the loudness, and swaps that sound into the take.
@@ -37,6 +39,9 @@ enum StudioAudio {
     // MARK: 1. Studio mix → stereo samples
 
     private static func studioMix(of spatial: URL) async throws -> [Float] {
+        #if !(canImport(Cinematic) && !targetEnvironment(simulator))
+        throw StudioError.noSpatialTrack   // the simulator has no spatial audio
+        #else
         let asset = AVURLAsset(url: spatial)
         let info = try await CNAssetSpatialAudioInfo(asset: asset)
         let mix = info.audioMix(effectIntensity: intensity, renderingStyle: .studio)
@@ -79,6 +84,7 @@ enum StudioAudio {
             throw reader.error ?? StudioError.readFailed
         }
         return samples
+            #endif
     }
 
     /// 48 kHz stereo, 32-bit float, interleaved.

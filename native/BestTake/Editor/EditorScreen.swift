@@ -387,8 +387,10 @@ struct PhoneEditor: View {
 
     var body: some View {
         VStack(spacing: 0) {
+            // .mobbar
             HStack(spacing: 8) {
-                Button(action: close) { Image(systemName: "chevron.left") }.buttonStyle(BTButtonStyle()).accessibilityLabel("Back to projects")
+                Button(action: close) { Image(systemName: "chevron.left").font(.system(size: 15, weight: .semibold)).frame(width: 34, height: 34) }
+                    .buttonStyle(BTButtonStyle()).accessibilityLabel("Back to projects")
                 Text(m.p.name).font(BT.font(14, .semibold)).lineLimit(1)
                 Spacer()
                 Button("Export") { m.export() }.buttonStyle(BTButtonStyle(small: true))
@@ -399,25 +401,28 @@ struct PhoneEditor: View {
 
             PreviewStage(m: m, tiktokView: tiktokView).padding(.vertical, 8)
 
-            HStack(spacing: 0) {
-                Text("\(btTime(m.time)) / \(btTime(m.total))").font(.system(size: 13, design: .monospaced)).frame(width: 112, alignment: .leading)
+            // .mobctl: time · play · undo · redo · TikTok view · Details
+            HStack(spacing: 4) {
+                Text("\(btTime(m.time)) / \(btTime(m.total))").font(.system(size: 12, design: .monospaced)).foregroundStyle(BT.muted).frame(minWidth: 96, alignment: .leading)
                 Spacer()
-                icon(m.playing ? "pause.fill" : "play.fill", "Play") { m.togglePlay() }
+                Button { m.togglePlay() } label: { Image(systemName: m.playing ? "pause.fill" : "play.fill").font(.system(size: 21)).frame(width: 42, height: 42) }
+                    .buttonStyle(.plain).foregroundStyle(Color(hex: 0xEDEDF2)).accessibilityLabel(m.playing ? "Pause" : "Play")
                 Spacer()
-                icon("arrow.uturn.backward", "Undo") { m.undo() }
-                icon("arrow.uturn.forward", "Redo") { m.redo() }
-                icon("iphone", "TikTok view") { tiktokView.toggle() }.foregroundStyle(tiktokView ? BT.accent : BT.text)
+                mic("arrow.uturn.backward", "Undo") { m.undo() }
+                mic("arrow.uturn.forward", "Redo") { m.redo() }
+                mic("iphone", "TikTok view", on: tiktokView) { tiktokView.toggle() }
                 Button { sheet = .details } label: {
                     HStack(spacing: 5) {
-                        Circle().fill(library.product(for: m.p) == nil ? BT.amber : BT.green).frame(width: 7, height: 7)
-                        Text("Details").font(BT.font(13, .medium))
+                        Circle().fill(library.product(for: m.p) == nil ? BT.amber : Color(hex: 0x7FE0B5)).frame(width: 7, height: 7)
+                        Text("Details").font(BT.font(12, .semibold))
                     }
-                    .padding(.horizontal, 12).frame(height: 32)
-                    .background(Capsule().fill(BT.surface)).overlay(Capsule().stroke(BT.border2))
+                    .padding(.horizontal, 11).frame(height: 30)
+                    .background(Capsule().fill(Color(hex: 0x1B1B21))).overlay(Capsule().stroke(Color(hex: 0x34343F)))
+                    .foregroundStyle(Color(hex: 0xEDEDF2))
                 }
-                .buttonStyle(.plain)
+                .buttonStyle(.plain).accessibilityLabel("Post details")
             }
-            .padding(.horizontal, 10)
+            .padding(.horizontal, 10).padding(.vertical, 4)
 
             TimelineView(m: m, compact: true)
                 .frame(height: 170)
@@ -427,6 +432,7 @@ struct PhoneEditor: View {
             tools
         }
         .background(BT.bg)
+        .overlay { phoneSheet }
         .btModal(item: $picker) { k in
             ClipPickerSheet(title: k == .add ? "Add a clip" : "Replace the clip with…", close: { picker = nil }) { c in k == .add ? m.addClip(c) : m.replaceClip(c) }
                 .environmentObject(library)
@@ -435,64 +441,108 @@ struct PhoneEditor: View {
             if case .success(let urls) = r, let u = urls.first { m.addImage(u); sheet = .image }
         }
         .onChange(of: m.selectedSound) { if m.selectedSound != nil { sheet = .sounds } }
-        .sheet(item: $sheet) { s in
-            ScrollView { sheetContent(s).padding(18) }
-                .background(BT.panel)
-                .foregroundStyle(BT.text)
-                .presentationDetents([.medium, .large])
-                .presentationDragIndicator(.visible)
-                .presentationBackground(BT.panel)
-                .environmentObject(library)
-                .preferredColorScheme(.dark)
+        .onChange(of: m.selectedText) { if m.selectedText != nil && sheet == nil { sheet = .text } }
+        .onChange(of: m.selectedSticker) { if m.selectedSticker != nil && sheet == nil { sheet = .text } }
+    }
+
+    private func mic(_ name: String, _ label: String, on: Bool = false, _ action: @escaping () -> Void) -> some View {
+        Button(action: action) { Image(systemName: name).font(.system(size: 18)).frame(width: 36, height: 36) }
+            .buttonStyle(.plain).foregroundStyle(on ? BT.accent : Color(hex: 0xEDEDF2)).accessibilityLabel(label)
+    }
+
+    private var title: String {
+        switch sheet {
+        case .details: return "Post details"
+        case .speed: return "Speed"
+        case .text, .image: return "Text"
+        case .sounds: return "Sounds"
+        case .captions: return "Captions"
+        case .quick: return "Quick actions"
+        case .frame: return "Frame"
+        case .transcript: return "Transcript"
+        case .copy: return "Copy vault"
+        case nil: return ""
         }
     }
 
-    private func icon(_ name: String, _ label: String, _ action: @escaping () -> Void) -> some View {
-        Button(action: action) { Image(systemName: name).font(.system(size: 19)).frame(width: 40, height: 40) }
-            .buttonStyle(.plain).accessibilityLabel(label)
+    /// .msheet: slides up from the bottom (62% tall max), grab bar, title + ✕, dims the editor a little.
+    @ViewBuilder private var phoneSheet: some View {
+        ZStack(alignment: .bottom) {
+            if sheet != nil {
+                Color.black.opacity(0.35).ignoresSafeArea().onTapGesture { sheet = nil }.transition(.opacity)
+                GeometryReader { g in
+                    VStack(spacing: 0) {
+                        Spacer(minLength: 0)
+                        VStack(spacing: 0) {
+                            RoundedRectangle(cornerRadius: 3).fill(Color(hex: 0x3A3A46)).frame(width: 38, height: 5).padding(.top, 8).padding(.bottom, 2)
+                            HStack {
+                                Text(title).font(BT.font(15, .bold))
+                                Spacer()
+                                Button { sheet = nil } label: { Image(systemName: "xmark").font(.system(size: 13, weight: .semibold)).frame(width: 32, height: 32) }
+                                    .buttonStyle(BTButtonStyle()).accessibilityLabel("Close")
+                            }
+                            .padding(.horizontal, 16).padding(.top, 4).padding(.bottom, 8)
+                            ScrollView { if let s = sheet { sheetContent(s).padding(.horizontal, 16).padding(.bottom, 30) } }
+                        }
+                        .frame(maxHeight: g.size.height * 0.62)
+                        .background(UnevenRoundedRectangle(topLeadingRadius: 18, topTrailingRadius: 18).fill(Color(hex: 0x18181D)).ignoresSafeArea(edges: .bottom))
+                        .overlay(alignment: .top) { UnevenRoundedRectangle(topLeadingRadius: 18, topTrailingRadius: 18).stroke(Color(hex: 0x2A2A33)).frame(height: 30) }
+                        .gesture(DragGesture().onEnded { if $0.translation.height > 50 { sheet = nil } })
+                    }
+                }
+                .transition(.move(edge: .bottom))
+            }
+        }
+        .animation(.spring(response: 0.25, dampingFraction: 0.9), value: sheet)
+        .foregroundStyle(BT.text)
     }
 
-    /// The scrolling row of tools along the bottom (mobile.js).
+    /// .mobtools: one scrollable row of tools (mobile.js), with the artifact's separators.
     private var tools: some View {
         ScrollView(.horizontal, showsIndicators: false) {
             HStack(spacing: 0) {
                 tool("Split", "scissors") { m.split() }
                 tool("Cut", "trash") { m.toggleCut() }
                 tool("Flip", "arrow.left.and.right.righttriangle.left.righttriangle.right") { m.flip() }
-                tool(m.target?.muted == true ? "Unmute" : "Mute", "speaker.wave.1") { m.toggleMute() }
-                tool("Speed", "gauge.with.dots.needle.33percent") { sheet = .speed }
-                Rectangle().fill(BT.border2).frame(width: 1, height: 36).padding(.horizontal, 4)
+                tool(m.p.review.muteAll ? "Unmute" : "Mute", m.p.review.muteAll ? "speaker.slash" : "speaker.wave.1") { m.edit { $0.review.muteAll.toggle() } }
+                tool("Speed", "gauge.with.dots.needle.33percent", on: sheet == .speed) { sheet = .speed }
+                sep
                 tool("Add text", "textformat") { m.addText(); sheet = .text }
-                tool("Edit text", "pencil") { if m.selectedText == nil { m.selectedText = m.p.texts.first?.id }; sheet = .text }
+                tool("Edit text", "pencil.line", on: sheet == .text) { if m.selectedText == nil { m.selectedText = m.p.texts.first?.id }; sheet = .text }
                 tool("Image", "photo") { pickingImage = true }
                 tool("Sticker", "star") { sheet = .text }
-                tool("Sounds", "music.note") { sheet = .sounds }
-                tool("Captions", "captions.bubble") { sheet = .captions }
-                tool("Quick", "bolt") { sheet = .quick }
-                tool("Frame", "rectangle.portrait") { sheet = .frame }
-                tool("Transcript", "text.alignleft") { sheet = .transcript }
+                tool("Sounds", "music.note", on: sheet == .sounds) { sheet = .sounds }
+                tool("Captions", "captions.bubble", on: sheet == .captions) { sheet = .captions }
+                sep
+                tool("Quick", "bolt", on: sheet == .quick) { sheet = .quick }
+                tool("Frame", "rectangle.portrait", on: sheet == .frame) { sheet = .frame }
+                tool("Transcript", "text.alignleft", on: sheet == .transcript) { sheet = .transcript }
+                tool("Re-cut", "arrow.clockwise") { m.recut() }
                 if m.p.kind == .textPost {
                     tool("Add clip", "plus.rectangle.on.rectangle") { picker = .add }
                     tool("Replace", "rectangle.2.swap") { picker = .replace }
                 }
-                tool("Re-cut", "arrow.clockwise") { m.recut() }
-                tool("Copy", "doc.on.doc") { sheet = .copy }
-                tool("Details", "bag") { sheet = .details }
+                tool("Copy", "doc.on.doc", on: sheet == .copy) { sheet = .copy }
+                tool("Details", "bag", on: sheet == .details) { sheet = .details }
             }
             .padding(.horizontal, 4)
         }
-        .padding(.top, 8).padding(.bottom, 6)
-        .background(BT.panel)
+        .fixedSize(horizontal: false, vertical: true)
+        .padding(.top, 8).padding(.bottom, 20)
+        .background(Color(hex: 0x0F0F12))
         .overlay(alignment: .top) { Rectangle().fill(BT.border).frame(height: 1) }
     }
 
-    private func tool(_ label: String, _ icon: String, _ action: @escaping () -> Void) -> some View {
+    private var sep: some View { Rectangle().fill(Color(hex: 0x2A2A33)).frame(width: 1).padding(.horizontal, 4).padding(.top, 10).padding(.bottom, 18) }
+
+    private func tool(_ label: String, _ icon: String, on: Bool = false, _ action: @escaping () -> Void) -> some View {
         Button(action: action) {
-            VStack(spacing: 6) {
-                Image(systemName: icon).font(.system(size: 20))
-                Text(label).font(BT.font(13))
+            VStack(spacing: 5) {
+                Image(systemName: icon).font(.system(size: 19)).frame(height: 22)
+                Text(label).font(BT.font(10.5)).lineLimit(1)
             }
-            .frame(width: 66).padding(.vertical, 4)
+            .foregroundStyle(on ? BT.accent : Color(hex: 0xD6D6DE))
+            .frame(width: 58).padding(.vertical, 6)
             .contentShape(Rectangle())
         }
         .buttonStyle(.plain)

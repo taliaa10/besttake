@@ -123,9 +123,15 @@ struct TalkingHeadsView: View {
                     [("Approve", true, { approve(p) })]
                 }
                 section("Approved", approved, tone: .green, hint: nil, empty: "Approve videos above, then export them together.",
-                        trailing: AnyView(Button(exportingAll ?? "Export all approved (\(approved.count))") { exportAll(approved) }
-                            .buttonStyle(BTButtonStyle(kind: .primary)).disabled(approved.isEmpty || exportingAll != nil)
-                            .help("Renders each one into your Content folder › Brand › Approved, with the note your TikTok draft uploader reads"))) { p in
+                        trailing: AnyView(HStack(spacing: 12) {
+                            #if os(macOS)
+                            BTCheck(label: "Test mode (private post)", isOn: $library.settings.uploadTest, small: true)
+                                .help("Uploads skip the product and post as Only you")
+                            #endif
+                            Button(exportingAll ?? "Export all approved (\(approved.count))") { exportAll(approved) }
+                                .buttonStyle(BTButtonStyle(kind: .primary)).disabled(approved.isEmpty || exportingAll != nil)
+                                .help("Renders each one into your Content folder › Brand › Approved, then runs your uploader")
+                        })) { p in
                     [("Back to review", false, { var q = p; q.review.approved = false; library.save(q) })]
                 }
                 if !editing.isEmpty {
@@ -135,7 +141,9 @@ struct TalkingHeadsView: View {
                             : [("Stop", false, { library.stop(p.id) })]
                     }
                 }
-                section("Exported to TikTok", exported, tone: .green, hint: nil, empty: nil) { p in
+                section("Exported to TikTok", exported, tone: .green, hint: uploadHint(exported), empty: nil,
+                        trailing: isPhone ? nil : AnyView(Button("Run uploader") { Uploader.run(test: library.settings.uploadTest) }.buttonStyle(BTButtonStyle(small: true))
+                            .help("Save the exported videos as TikTok drafts"))) { p in
                     [("Archive", false, { var q = p; q.review.archived = true; library.save(q) })]
                 }
             }
@@ -163,11 +171,28 @@ struct TalkingHeadsView: View {
             }
             exportingAll = nil
             if done == 0 { box.done("Nothing exported", box.cancelled ? "Stopped." : "See the notes below.") }
+            else if box.cancelled { box.done("Exported \(done)", "Stopped before uploading. Use “Run uploader” when you’re ready.") }
             else {
-                box.done("Exported \(done)", "They’re in your Content folder › Brand › Approved with the note your TikTok draft uploader reads. Run your uploader to save them as TikTok drafts.")
+                #if os(macOS)
+                if Uploader.ready {
+                    Uploader.run(test: library.settings.uploadTest)
+                    box.done("Exported \(done) video\(done > 1 ? "s" : "")", library.settings.uploadTest ? "Test mode: the uploader posts each one as Only you, with no product. It’s running in Terminal; leave the TikTok window be until it finishes." : "The uploader is saving them as TikTok drafts in Terminal. Leave the TikTok Chrome window be until it finishes.")
+                } else {
+                    box.done("Exported \(done) video\(done > 1 ? "s" : "")", "They’re in your Content folder › Brand › Approved. Pick your uploader in Products & settings to send them to TikTok drafts from here.")
+                }
+                #else
+                box.done("Exported \(done) video\(done > 1 ? "s" : "")", "They’re in your Content folder › Brand › Approved. Your Mac’s uploader saves them as TikTok drafts.")
+                #endif
                 box.showDrafts = true
             }
         }
+    }
+
+    private func uploadHint(_ list: [BTProject]) -> String? {
+        let d = list.filter { $0.review.upload == "drafted" }.count, f = list.filter { $0.review.upload == "failed" }.count
+        let w = list.count - d - f
+        let parts = [d > 0 ? "\(d) drafted" : nil, w > 0 ? "\(w) waiting for the uploader" : nil, f > 0 ? "\(f) failed" : nil].compactMap { $0 }
+        return parts.isEmpty ? nil : parts.joined(separator: " · ")
     }
 
     private func needProductHint(_ list: [BTProject]) -> String? {
@@ -259,6 +284,13 @@ struct ProjectCard: View {
         if tags > 0 { c.append(("+\(tags) campaign tag\(tags > 1 ? "s" : "")", .plain)) }
         if project.fromPhone { c.append(("From iPhone", .plain)) }
         c.append((btTime(project.cutDuration), .plain))
+        if project.stage == .exported {
+            switch project.review.upload {
+            case "drafted": c.insert(("TikTok draft ✓", .ok), at: 0)
+            case "failed": c.insert(("Upload failed: \(project.review.uploadError ?? "see the error file")", .warn), at: 0)
+            default: c.insert(("Waiting for the uploader", .plain), at: 0)
+            }
+        }
         switch project.status {
         case "queued": c.insert(("Waiting…", .plain), at: 0)
         case "cutting": c.insert(("AI cut \(Int(project.progress * 100))%", .ok), at: 0)

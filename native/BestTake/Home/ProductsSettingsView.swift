@@ -15,6 +15,10 @@ struct ProductsSettingsView: View {
     @State private var importing = false
     @State private var importMsg = ""
     @State private var sheetDoc: CSVDoc?
+    @State private var pickingInbox = false
+    @State private var pickingUploader = false
+    @State private var inboxName = Bookmark.inbox.resolve()?.lastPathComponent
+    @State private var uploaderName = Bookmark.uploader.resolve()?.path
 
     var body: some View {
         VStack(alignment: .leading, spacing: 0) {
@@ -62,6 +66,29 @@ struct ProductsSettingsView: View {
                         }
                         Text("Where exports go. Pick your iCloud Drive › Content folder so your TikTok draft uploader finds them.").font(BT.font(12)).foregroundStyle(BT.muted)
                     }
+                    #if os(macOS)
+                    VStack(alignment: .leading, spacing: 8) {
+                        Eyebrow("TikTok draft uploader")
+                        HStack {
+                            Text(uploaderName.map { $0.replacingOccurrences(of: NSHomeDirectory().components(separatedBy: "/Library/Containers").first ?? "~", with: "~") } ?? "Not picked yet (usually ~/tiktok-draft-uploader/run.sh)")
+                                .font(.system(size: 13, design: .monospaced)).foregroundStyle(uploaderName == nil ? BT.muted : BT.text).lineLimit(1)
+                            Spacer()
+                            Button("Choose") { pickingUploader = true }.buttonStyle(BTButtonStyle(small: true))
+                        }
+                        Text("Run uploader hands your approved exports to it, the same way the artifact does.").font(BT.font(12)).foregroundStyle(BT.muted)
+                    }
+                    VStack(alignment: .leading, spacing: 8) {
+                        Eyebrow("FirstTake inbox")
+                        HStack {
+                            Text(inboxName.map { "iCloud Drive › \($0)" } ?? "Not picked yet (iCloud Drive › BestTake Inbox)")
+                                .font(.system(size: 13, design: .monospaced)).foregroundStyle(inboxName == nil ? BT.muted : BT.text).lineLimit(1)
+                            Spacer()
+                            if inboxName != nil { Button("Reset") { Bookmark.inbox.clear(); inboxName = nil }.buttonStyle(BTButtonStyle(small: true)) }
+                            Button("Choose") { pickingInbox = true }.buttonStyle(BTButtonStyle(small: true))
+                        }
+                        Text("Takes the FirstTake phone app saves there come in on their own every 30 seconds, then move to Imported.").font(BT.font(12)).foregroundStyle(BT.muted)
+                    }
+                    #endif
                     brandTags
                     learningBox
                     VStack(alignment: .leading, spacing: 8) {
@@ -90,6 +117,12 @@ struct ProductsSettingsView: View {
         .fileImporter(isPresented: $pickingFolder, allowedContentTypes: [.folder]) { r in
             if case .success(let u) = r { ExportFolder.set(u); folderName = u.lastPathComponent }
         }
+        .background(EmptyView().fileImporter(isPresented: $pickingInbox, allowedContentTypes: [.folder]) { r in
+            if case .success(let u) = r { Bookmark.inbox.set(u); inboxName = u.lastPathComponent; InboxWatcher.shared.check() }
+        })
+        .background(EmptyView().fileImporter(isPresented: $pickingUploader, allowedContentTypes: [.shellScript, .unixExecutable, .data, .item]) { r in
+            if case .success(let u) = r { Bookmark.uploader.set(u); uploaderName = u.path }
+        })
         .fileImporter(isPresented: $importing, allowedContentTypes: [.commaSeparatedText, .tabSeparatedText, .plainText, .data]) { r in
             if case .success(let u) = r { importSheet(u) }
         }

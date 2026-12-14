@@ -41,7 +41,8 @@ final class Library: ObservableObject {
                 self.root = r
                 self.usingICloud = cloud
                 self.reload()
-                self.timer = Timer.scheduledTimer(withTimeInterval: 10, repeats: true) { _ in self.reload() }
+                self.timer = Timer.scheduledTimer(withTimeInterval: 10, repeats: true) { _ in self.reload(); Uploader.refresh(self) }
+                InboxWatcher.shared.start()
             }
         }
     }
