@@ -17,6 +17,7 @@ struct TodayView: View {
     @State private var review: ReviewStart?
     @State private var selected: UUID?
     @State private var picking = false
+    @State private var needsProduct: BTProject?
     #if os(macOS)
     @State private var keyMonitor: Any?
     #endif
@@ -29,6 +30,14 @@ struct TodayView: View {
     var body: some View {
         Group {
             if isPhone { phone } else { mac }
+        }
+        .sheet(item: $needsProduct) { p in
+            ApproveProductSheet(project: p) { ok in afterProductApprove(p, ok) }
+                .environmentObject(library)
+                #if os(iOS)
+                .presentationDetents([.medium, .large]).presentationDragIndicator(.visible)
+                .presentationBackground(Color(hex: 0x17171B)).preferredColorScheme(.dark)
+                #endif
         }
         .fileImporter(isPresented: $picking, allowedContentTypes: [.movie, .video, .mpeg4Movie, .quickTimeMovie], allowsMultipleSelection: true) { r in
             if case .success(let urls) = r { library.importVideos(urls) }
@@ -385,10 +394,19 @@ struct TodayView: View {
     private func approveAndNext(_ p: BTProject) {
         let list = queue
         let i = list.firstIndex(where: { $0.id == p.id }) ?? 0
+        if library.product(for: p) == nil { needsProduct = p; return }
         guard Pipeline.approve(p, library: library, open: open, toast: false) else { return }
         Toast.shared.show("Approved ✓")
         let rest = list.filter { $0.id != p.id }
         selected = rest.isEmpty ? nil : rest[min(i, rest.count - 1)].id
+    }
+
+    private func afterProductApprove(_ p: BTProject, _ ok: Bool) {
+        needsProduct = nil
+        guard ok else { return }
+        Toast.shared.show("Approved ✓")
+        let rest = queue.filter { $0.id != p.id }
+        selected = rest.first?.id
     }
 
     #if os(macOS)
@@ -550,6 +568,7 @@ struct SwipeReview: View {
     @State private var approvedIDs: Set<UUID> = []
     @State private var tiktok = false
     @State private var exporting = false
+    @State private var needsProduct: BTProject?
 
     private var index: Int { page ?? start }
     private func project(_ id: UUID) -> BTProject? { library.projects.first { $0.id == id } }
@@ -571,6 +590,18 @@ struct SwipeReview: View {
         .background(Color.black.ignoresSafeArea())
         .overlay(alignment: .top) { topBar }
         .onAppear { page = start }
+        .sheet(item: $needsProduct) { p in
+            ApproveProductSheet(project: p) { ok in
+                needsProduct = nil
+                if ok {
+                    approvedIDs.insert(p.id)
+                    DispatchQueue.main.asyncAfter(deadline: .now() + 0.45) { withAnimation { page = index + 1 } }
+                }
+            }
+            .environmentObject(library)
+            .presentationDetents([.medium, .large]).presentationDragIndicator(.visible)
+            .presentationBackground(Color(hex: 0x17171B))
+        }
         .preferredColorScheme(.dark)
         .statusBarHidden(false)
     }
@@ -618,7 +649,7 @@ struct SwipeReview: View {
         let prod = library.product(for: p)
         let cap = p.review.caption.trimmingCharacters(in: .whitespacesAndNewlines)
         return VStack(alignment: .leading, spacing: 8) {
-            FlowChips(chips: [(p.kind == .talkingHead ? "Talking" : "Text post", .plain), (prod?.name ?? "No product: tap Fix", prod == nil ? .warn : .ok)]
+            FlowChips(chips: [(p.kind == .talkingHead ? "Talking" : "Text post", .plain), (prod?.name ?? "No product yet", prod == nil ? .warn : .ok)]
                       + (Pipeline.isEarlier(p) ? [("Earlier", .warn)] : []) + (approvedIDs.contains(p.id) ? [("Approved ✓", .ok)] : []))
             Text(p.name).font(BT.font(15, .bold)).foregroundStyle(.white).lineLimit(1)
             Text(cap.isEmpty ? Pipeline.cutSummary(p) : cap).font(BT.font(13)).foregroundStyle(.white.opacity(0.85)).lineLimit(2)
@@ -649,6 +680,7 @@ struct SwipeReview: View {
     }
 
     private func approve(_ p: BTProject) {
+        if library.product(for: p) == nil { needsProduct = p; return }      // ask which product, right here
         guard Pipeline.approve(p, library: library, open: open, toast: false) else { return }
         approvedIDs.insert(p.id)
         DispatchQueue.main.asyncAfter(deadline: .now() + 0.35) { withAnimation { page = index + 1 } }

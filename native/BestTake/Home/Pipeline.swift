@@ -108,3 +108,79 @@ struct BTSeg: View {
         .overlay(RoundedRectangle(cornerRadius: 10).stroke(BT.tabsBorder))
     }
 }
+
+
+/// "Which product?" list shown when you approve a video that has none yet.
+/// Most-used products first; picking one saves it on the video and approves it.
+struct ApproveProductSheet: View {
+    @EnvironmentObject var library: Library
+    let project: BTProject
+    let done: (Bool) -> Void          // true = approved
+    @State private var q = ""
+
+    private var list: [BTProduct] {
+        let use = library.settings.productUse
+        let all = library.settings.products.sorted { (use[$0.key] ?? 0) > (use[$1.key] ?? 0) }
+        let t = q.trimmingCharacters(in: .whitespaces).lowercased()
+        return t.isEmpty ? all : all.filter { ($0.name + " " + $0.brand).lowercased().contains(t) }
+    }
+
+    var body: some View {
+        VStack(alignment: .leading, spacing: 12) {
+            HStack {
+                VStack(alignment: .leading, spacing: 2) {
+                    Text("Which product is this for?").font(BT.font(17, .bold))
+                    Text("Picking one approves the video.").font(BT.font(12.5)).foregroundStyle(BT.muted)
+                }
+                Spacer()
+                Button("Cancel") { done(false) }.font(BT.font(15, .semibold)).foregroundStyle(BT.accent).buttonStyle(.plain)
+            }
+            TextField("Search products", text: $q)
+                .textFieldStyle(.plain).font(BT.font(15))
+                .padding(.horizontal, 12).frame(height: 40)
+                .background(RoundedRectangle(cornerRadius: 10).fill(BT.surface))
+                .overlay(RoundedRectangle(cornerRadius: 10).stroke(BT.border2))
+            if library.settings.products.isEmpty {
+                Text("No products yet. Add them in Products & settings.").font(BT.font(13)).foregroundStyle(BT.muted)
+                Button("Open Products & settings") { done(false); Modals.shared.showProducts(adding: true) }
+                    .buttonStyle(BTButtonStyle(kind: .primary))
+            }
+            ScrollView {
+                LazyVStack(spacing: 6) {
+                    ForEach(list) { pr in
+                        Button { pick(pr) } label: {
+                            HStack(spacing: 10) {
+                                VStack(alignment: .leading, spacing: 2) {
+                                    Text(pr.name).font(BT.font(15, .semibold)).foregroundStyle(BT.text).lineLimit(2)
+                                    Text([pr.brand, pr.id.isEmpty ? "no product ID yet" : nil].compactMap { $0 }.filter { !$0.isEmpty }.joined(separator: " · "))
+                                        .font(BT.font(12)).foregroundStyle(pr.id.isEmpty ? BT.amber : BT.muted).lineLimit(1)
+                                }
+                                Spacer(minLength: 0)
+                                Image(systemName: "checkmark.circle").font(.system(size: 18)).foregroundStyle(BT.accent)
+                            }
+                            .padding(.horizontal, 12).padding(.vertical, 11)
+                            .background(RoundedRectangle(cornerRadius: 10).fill(BT.surface))
+                            .contentShape(Rectangle())
+                        }
+                        .buttonStyle(.plain)
+                    }
+                }
+            }
+        }
+        .padding(18)
+        .foregroundStyle(BT.text)
+        #if os(macOS)
+        .frame(width: 440, height: 520)
+        #endif
+        .background(Color(hex: 0x17171B))
+    }
+
+    private func pick(_ pr: BTProduct) {
+        var q = project
+        q.review.productKey = pr.key
+        library.save(q)
+        library.noteProductUse(pr.key)
+        let ok = Pipeline.approve(q, library: library, open: { _ in }, toast: false)
+        done(ok)
+    }
+}
