@@ -20,34 +20,36 @@ struct HomeView: View {
                     HStack(spacing: 0) {
                         Text("Record").foregroundStyle(FT.ink)
                     }
-                    .font(.system(size: 28, weight: .bold))
-                    .tracking(-0.8)
+                    .font(BT.font(26, .bold))
                     Spacer()
-                    CircleIconButton(systemName: "slider.horizontal.3", size: 44) { sheet = .settings }
+                    CircleIconButton(systemName: "slider.horizontal.3", size: 40) { sheet = .settings }
                 }
 
                 Button(action: startFilming) {
-                    Text("Start filming")
-                        .font(.system(size: 18, weight: .bold))
+                    HStack(spacing: 10) {
+                        Image(systemName: "record.circle").font(.system(size: 20, weight: .semibold))
+                        Text("Start filming").font(BT.font(17, .bold))
+                    }
                         .foregroundStyle(FT.onPink)
                         .frame(maxWidth: .infinity)
-                        .frame(height: 64)
-                        .background(Capsule().fill(FT.pink))
+                        .frame(height: 56)
+                        .background(RoundedRectangle(cornerRadius: 14).fill(FT.pink))
+                        .contentShape(Rectangle())
                 }
                 .buttonStyle(.plain)
 
                                 takesCard
 
                 HStack(spacing: 8) {
-                    Text("Scripts").font(.system(size: 19, weight: .bold)).foregroundStyle(FT.ink)
+                    Text("Scripts").font(BT.font(16, .bold)).foregroundStyle(FT.ink)
                     Spacer()
-                    Button("Paste from Trakr") { store.pasteScript() }.buttonStyle(PillButtonStyle())
-                    Button("+ New") { editing = Script(title: "", body: "") }.buttonStyle(PillButtonStyle(filled: false))
+                    Button("Paste from Trakr") { store.pasteScript() }.buttonStyle(PillButtonStyle(filled: false, size: 13))
+                    Button("+ New") { editing = Script(title: "", body: "") }.buttonStyle(PillButtonStyle(filled: false, size: 13))
                 }
                 .padding(.top, 4)
 
                 Text("Tap a script to film with it. To add one from Trakr, tap Copy all text on its Full Script box, then Paste from Trakr here.")
-                    .font(.system(size: 13))
+                    .font(BT.font(12.5))
                     .foregroundStyle(FT.dim)
 
                 VStack(spacing: 10) {
@@ -63,13 +65,13 @@ struct HomeView: View {
                 }
 
                 Text("App updated \(appBuildStamp)")
-                    .font(.system(size: 12))
+                    .font(BT.font(12))
                     .foregroundStyle(FT.dim)
                     .frame(maxWidth: .infinity)
                     .padding(.top, 8)
             }
-            .padding(.horizontal, 20)
-            .padding(.top, 18)
+            .padding(.horizontal, 14)
+            .padding(.top, 20)
             .padding(.bottom, 110)   // room for BestTake's bottom bar
         }
         .background(FT.bg.ignoresSafeArea())
@@ -104,9 +106,9 @@ struct HomeView: View {
         let title = store.takes.isEmpty ? "No takes yet" : (unsent == 0 ? "All takes sent" : "\(unsent) not sent yet")
         return HStack(spacing: 12) {
             VStack(alignment: .leading, spacing: 2) {
-                Text(title).font(.system(size: 16, weight: .bold)).foregroundStyle(FT.ink)
+                Text(title).font(BT.font(16, .bold)).foregroundStyle(FT.ink)
                 Text("\(store.takes.count) saved on this phone")
-                    .font(.system(size: 13))
+                    .font(BT.font(13))
                     .foregroundStyle(FT.dim)
             }
             Spacer()
@@ -118,9 +120,9 @@ struct HomeView: View {
 
     private var folderCard: some View {
         VStack(alignment: .leading, spacing: 8) {
-            Text("Choose your BestTake Inbox").font(.system(size: 16, weight: .bold)).foregroundStyle(FT.ink)
+            Text("Choose your BestTake Inbox").font(BT.font(16, .bold)).foregroundStyle(FT.ink)
             Text("Pick iCloud Drive › BestTake Inbox once. Every take saves there automatically.")
-                .font(.system(size: 13))
+                .font(BT.font(13))
                 .foregroundStyle(FT.dim)
             FolderPickerButton(title: "Choose folder")
         }

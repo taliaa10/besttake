@@ -4,14 +4,15 @@ import SwiftUI
 
 // Colors and sizes copied from the FirstTake web app's stylesheet.
 enum FT {
-    static let pink = Color(hex: 0xFF8DB4)
-    static let onPink = Color(hex: 0x1A0F14)
-    static let bg = Color(hex: 0x0E0C0D)
-    static let sheet = Color(hex: 0x151113)
-    static let card = Color(hex: 0x1C181B)
-    static let border = Color(hex: 0x2F292D)
-    static let ink = Color(hex: 0xF5EEF1)
-    static let dim = Color(hex: 0xB3A8AE)
+    // BestTake's colours (BT), so Record matches the rest of the app
+    static let pink = Color(hex: 0xFF6F96)
+    static let onPink = Color(hex: 0x111114)
+    static let bg = Color(hex: 0x111114)
+    static let sheet = Color(hex: 0x15151A)
+    static let card = Color(hex: 0x1C1C21)
+    static let border = Color(hex: 0x26262D)
+    static let ink = Color(hex: 0xECECF1)
+    static let dim = Color(hex: 0x9C9CA8)
     static let chip = Color.white.opacity(0.1)
     static let recordRed = Color(hex: 0xE53950)
 }
@@ -23,12 +24,14 @@ struct PillButtonStyle: ButtonStyle {
 
     func makeBody(configuration: Configuration) -> some View {
         configuration.label
-            .font(.system(size: size, weight: .bold))
+            .font(BT.font(size, .semibold))
             .foregroundStyle(filled ? FT.onPink : FT.ink)
             .lineLimit(1)
-            .padding(.horizontal, 16)
-            .frame(height: 38)
-            .background(Capsule().fill(filled ? FT.pink : FT.chip))
+            .padding(.horizontal, 14)
+            .frame(height: 36)
+            .background(RoundedRectangle(cornerRadius: 9).fill(filled ? FT.pink : BT.surface))
+            .overlay(RoundedRectangle(cornerRadius: 9).stroke(filled ? Color.clear : BT.border2))
+            .contentShape(Rectangle())
             .opacity(configuration.isPressed ? 0.7 : 1)
     }
 }
@@ -37,7 +40,7 @@ struct CircleIconButton: View {
     let systemName: String
     var size: CGFloat = 44
     var tint: Color = FT.ink
-    var background: Color = Color.white.opacity(0.08)
+    var background: Color = BT.surface
     let action: () -> Void
 
     var body: some View {
@@ -47,6 +50,8 @@ struct CircleIconButton: View {
                 .foregroundStyle(tint)
                 .frame(width: size, height: size)
                 .background(Circle().fill(background))
+                .overlay(Circle().stroke(BT.border2))
+                .contentShape(Circle())
         }
         .buttonStyle(.plain)
     }

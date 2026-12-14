@@ -50,24 +50,58 @@ struct TextPostsView: View {
     }
 
     private var head: some View {
-        HStack(alignment: .top) {
-            VStack(alignment: .leading, spacing: 4) {
-                Text("Text posts").font(BT.font(isPhone ? 24 : 30, .bold))
-                Text("Pick a framework, shuffle clips and text, make the video, then fine-tune it on the timeline.")
-                    .font(BT.font(14)).foregroundStyle(BT.muted)
-            }
-            Spacer()
-            HStack(spacing: 1) {
-                Button { makeDaily() } label: { Text(making ? "Making…" : "✨ Make today's posts") }
-                    .buttonStyle(BTButtonStyle(kind: .primary))
-                    .help("One draft per framework in your daily lineup")
-                    .disabled(making)
-                Button("▾") { openDaily() }.buttonStyle(BTButtonStyle(kind: .primary))
-                    .help("Change how many, product, lineup").accessibilityLabel("Make today's posts options")
+        Group {
+            if isPhone {
+                // iPhone: title, then one full-width Make button with its options button beside it
+                VStack(alignment: .leading, spacing: 12) {
+                    VStack(alignment: .leading, spacing: 4) {
+                        Text("Text posts").font(BT.font(24, .bold))
+                        Text("Pick a framework, shuffle clips and text, make the video, then fine-tune it on the timeline.")
+                            .font(BT.font(13.5)).foregroundStyle(BT.muted).fixedSize(horizontal: false, vertical: true)
+                    }
+                    HStack(spacing: 8) {
+                        Button { makeDaily() } label: {
+                            HStack(spacing: 8) {
+                                Image(systemName: "sparkles").font(.system(size: 16, weight: .semibold))
+                                Text(making ? "Making…" : "Make today's posts").font(BT.font(15, .bold)).lineLimit(1)
+                            }
+                            .foregroundStyle(BT.onAccent)
+                            .frame(maxWidth: .infinity).frame(height: 48)
+                            .background(RoundedRectangle(cornerRadius: 12).fill(BT.accent))
+                            .contentShape(Rectangle())
+                        }
+                        .buttonStyle(.plain).disabled(making)
+                        Button { openDaily() } label: {
+                            Image(systemName: "slider.horizontal.3").font(.system(size: 17, weight: .semibold))
+                                .frame(width: 48, height: 48)
+                                .background(RoundedRectangle(cornerRadius: 12).fill(BT.surface))
+                                .overlay(RoundedRectangle(cornerRadius: 12).stroke(BT.border2))
+                                .contentShape(Rectangle())
+                        }
+                        .buttonStyle(.plain).accessibilityLabel("Make today's posts options")
+                    }
+                }
+            } else {
+                HStack(alignment: .top) {
+                    VStack(alignment: .leading, spacing: 4) {
+                        Text("Text posts").font(BT.font(30, .bold))
+                        Text("Pick a framework, shuffle clips and text, make the video, then fine-tune it on the timeline.")
+                            .font(BT.font(14)).foregroundStyle(BT.muted)
+                    }
+                    Spacer()
+                    HStack(spacing: 1) {
+                        Button { makeDaily() } label: { Text(making ? "Making…" : "✨ Make today's posts") }
+                            .buttonStyle(BTButtonStyle(kind: .primary))
+                            .help("One draft per framework in your daily lineup")
+                            .disabled(making)
+                        Button("▾") { openDaily() }.buttonStyle(BTButtonStyle(kind: .primary))
+                            .help("Change how many, product, lineup").accessibilityLabel("Make today's posts options")
+                    }
+                }
             }
         }
-
     }
+
 
     // MARK: Library
 

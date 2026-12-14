@@ -11,11 +11,11 @@ struct ScriptRow: View {
         HStack(spacing: 12) {
             VStack(alignment: .leading, spacing: 2) {
                 Text(script.title.isEmpty ? "Untitled" : script.title)
-                    .font(.system(size: 15, weight: .semibold))
+                    .font(BT.font(15, .semibold))
                     .foregroundStyle(FT.ink)
                     .lineLimit(1)
                 Text("\(script.wordCount) words · ≈ \(script.estSeconds)s")
-                    .font(.system(size: 13))
+                    .font(BT.font(13))
                     .foregroundStyle(FT.dim)
             }
             Spacer(minLength: 8)
@@ -36,7 +36,7 @@ struct ScriptsPanel: View {
     var body: some View {
         VStack(alignment: .leading, spacing: 14) {
             HStack(spacing: 8) {
-                Text("Scripts").font(.system(size: 19, weight: .bold)).foregroundStyle(FT.ink)
+                Text("Scripts").font(BT.font(19, .bold)).foregroundStyle(FT.ink)
                 Spacer()
                 Button("Paste") { store.pasteScript() }.buttonStyle(PillButtonStyle(filled: false))
                 Button("+ New") { editing = Script(title: "", body: "") }.buttonStyle(PillButtonStyle(filled: false))
@@ -80,27 +80,27 @@ struct ScriptEditor: View {
     var body: some View {
         NavigationStack {
             VStack(alignment: .leading, spacing: 6) {
-                Text("Title").font(.system(size: 13, weight: .semibold)).foregroundStyle(FT.dim)
+                Text("Title").font(BT.font(13, .semibold)).foregroundStyle(FT.dim)
                 TextField("Title", text: $script.title)
-                    .font(.system(size: 16))
+                    .font(BT.font(16))
                     .padding(.horizontal, 14)
                     .padding(.vertical, 12)
                     .ftCard(radius: 14)
                     .padding(.bottom, 8)
-                Text("Script").font(.system(size: 13, weight: .semibold)).foregroundStyle(FT.dim)
+                Text("Script").font(BT.font(13, .semibold)).foregroundStyle(FT.dim)
                 TextEditor(text: $script.body)
-                    .font(.system(size: 16))
+                    .font(BT.font(16))
                     .scrollContentBackground(.hidden)
                     .padding(8)
                     .ftCard(radius: 14)
                 HStack {
                     Text("\(script.wordCount) words · ≈ \(script.estSeconds)s")
-                        .font(.system(size: 13))
+                        .font(BT.font(13))
                         .foregroundStyle(FT.dim)
                     Spacer()
                     if !isNew {
                         Button("Delete script", role: .destructive) { confirmDelete = true }
-                            .font(.system(size: 14, weight: .semibold))
+                            .font(BT.font(14, .semibold))
                     }
                 }
                 .padding(.top, 6)
