@@ -93,6 +93,7 @@ struct MacEditor: View {
                     playerBar.padding(.bottom, 8)
                 }
                 .frame(maxWidth: .infinity)
+                .background(Color.clear.contentShape(Rectangle()).onTapGesture { m.selectNone() })
                 ScrollView { rightPanel.padding(16) }
                     .frame(width: 300).background(BT.panel)
                     .overlay(alignment: .leading) { Rectangle().fill(BT.border).frame(width: 1) }
@@ -250,7 +251,7 @@ struct MacEditor: View {
                 BTRange(v: $tlZoom, range: 1...16).frame(width: 140)
             }
             .padding(.horizontal, 12).padding(.vertical, 4)
-            TimelineView(m: m, zoom: tlZoom, hoverPreview: hoverPreview)
+            TimelineView(m: m, zoom: tlZoom, hoverPreview: hoverPreview, setZoom: { tlZoom = min(16, $0) })
         }
         .frame(height: 236)
         .background(BT.panel)
@@ -440,6 +441,7 @@ struct PhoneEditor: View {
     @State private var picker: ClipPick?
     @State private var pickingImage = false
     @State private var fullScreen = false
+    @State private var phoneZoom = 1.0
 
     var body: some View {
         VStack(spacing: 0) {
@@ -481,14 +483,14 @@ struct PhoneEditor: View {
             }
             .padding(.horizontal, 10).padding(.vertical, 4)
 
-            TimelineView(m: m, compact: true)
+            TimelineView(m: m, zoom: phoneZoom, compact: true, setZoom: { phoneZoom = $0 })
                 .frame(height: 170)
                 .background(BT.panel)
                 .overlay(alignment: .top) { Rectangle().fill(BT.border).frame(height: 1) }
 
             tools
         }
-        .background(BT.bg)
+        .background(BT.bg.contentShape(Rectangle()).onTapGesture { m.selectNone() })
         .overlay { phoneSheet }
         .btModal(item: $picker) { k in
             ClipPickerSheet(title: k == .add ? "Add a clip" : "Replace the clip with…", close: { picker = nil }) { c in k == .add ? m.addClip(c) : m.replaceClip(c) }
@@ -527,7 +529,7 @@ struct PhoneEditor: View {
     @ViewBuilder private var phoneSheet: some View {
         ZStack(alignment: .bottom) {
             if sheet != nil {
-                Color.black.opacity(0.35).ignoresSafeArea().onTapGesture { sheet = nil }.transition(.opacity)
+                Color.black.opacity(0.35).ignoresSafeArea().onTapGesture { sheet = nil; m.selectNone() }.transition(.opacity)
                 GeometryReader { g in
                     VStack(spacing: 0) {
                         Spacer(minLength: 0)

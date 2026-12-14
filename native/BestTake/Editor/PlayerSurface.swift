@@ -54,6 +54,8 @@ struct PreviewStage: View {
             ZStack {
                 RoundedRectangle(cornerRadius: fullScreen ? 0 : 10).fill(Color.black)
                 PlayerSurface(player: m.player)
+                    .contentShape(Rectangle())
+                    .onTapGesture { m.selectNone() }
                 ForEach(m.p.texts.filter { m.time >= $0.start && m.time <= $0.end }) { t in
                     let it = TextDraw.item(t)
                     let r = TextDraw.bounds(it, W: w, H: h)

@@ -10,6 +10,9 @@ struct TimelineView: View {
     var zoom: Double = 1
     var compact = false
     var hoverPreview = false
+    /// Pinch to zoom (phone pinch, Mac trackpad pinch): changes this zoom (1 = whole video fits).
+    var setZoom: ((Double) -> Void)? = nil
+    @State private var pinchBase: Double?
 
     private let rulerH: CGFloat = 24
     private let ovH: CGFloat = 28, capH: CGFloat = 24, sndH: CGFloat = 26
@@ -43,8 +46,21 @@ struct TimelineView: View {
         let picRows = pics.isEmpty ? [] : Self.rows(pics, start: { $0.start }, end: { $0.end })
         return HStack(alignment: .top, spacing: 0) {
             labels(textRows: textRows.count, picRows: picRows.count)
-            ScrollView(.horizontal, showsIndicators: true) {
-                lanes(total: total, pps: pps, contentW: contentW, textRows: textRows, picRows: picRows)
+            ScrollViewReader { reader in
+                ScrollView(.horizontal, showsIndicators: true) {
+                    lanes(total: total, pps: pps, contentW: contentW, textRows: textRows, picRows: picRows)
+                }
+                .simultaneousGesture(
+                    MagnifyGesture(minimumScaleDelta: 0.01)
+                        .onChanged { g in
+                            guard let setZoom else { return }
+                            let base = pinchBase ?? zoom
+                            if pinchBase == nil { pinchBase = zoom }
+                            setZoom(min(24, max(1, base * g.magnification)))
+                            reader.scrollTo("playhead", anchor: .center)      // keep the playhead in view while you zoom
+                        }
+                        .onEnded { _ in pinchBase = nil; reader.scrollTo("playhead", anchor: .center) }
+                )
             }
         }
         .frame(height: height, alignment: .top)
@@ -106,10 +122,12 @@ struct TimelineView: View {
                 .allowsHitTesting(false)
             Triangle().fill(Color.white).frame(width: 10, height: 7).offset(x: playX - 4)
                 .allowsHitTesting(false)
+            Color.clear.frame(width: 1, height: 1).offset(x: playX).id("playhead")
         }
         .frame(width: contentW + 40, alignment: .leading)
         .frame(maxHeight: .infinity)
         .contentShape(Rectangle())
+        .onTapGesture { m.selectNone() }
         .simultaneousGesture(scrub(pps: pps))
         .onContinuousHover { phase in
             guard hoverPreview else { return }
@@ -122,6 +140,7 @@ struct TimelineView: View {
 
     private func scrub(pps: CGFloat) -> some Gesture {
         DragGesture(minimumDistance: 0).onChanged { g in
+            guard pinchBase == nil else { return }       // two fingers = zoom, not seek
             m.seek(Double(max(0, g.location.x) / pps))
         }
     }
