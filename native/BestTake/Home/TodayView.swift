@@ -254,47 +254,69 @@ struct TodayView: View {
                 }
                 .padding(22)
             }
-            .frame(width: 330)
+            .frame(width: 300)
             .overlay(alignment: .trailing) { Rectangle().fill(BT.border).frame(width: 1) }
 
-            VStack(alignment: .leading, spacing: 16) {
-                HStack(spacing: 10) {
-                    Text("Review").font(BT.font(20, .bold))
-                    CountChip(n: allQueue.count, tone: .pink)
-                    if let c = current, let i = queue.firstIndex(where: { $0.id == c.id }) {
-                        Text("· \(i + 1) of \(queue.count)").font(BT.font(13)).foregroundStyle(BT.muted)
-                    }
-                    Spacer()
-                    BTSeg(options: kinds, selection: $kind).frame(width: 300)
-                }
-                if let p = current {
-                    HStack(alignment: .top, spacing: 28) {
-                        ReviewStage(project: p, autoplay: false, tiktokView: false).id(p.id)
-                            .frame(width: 304, height: 540)
-                        details(p)
-                    }
-                    VStack(alignment: .leading, spacing: 8) {
-                        Text("Waiting for review · oldest first").font(BT.font(12.5, .semibold)).foregroundStyle(BT.muted)
-                        ScrollView {
-                            LazyVGrid(columns: [GridItem(.adaptive(minimum: 64, maximum: 76), spacing: 10)], spacing: 10) {
-                                ForEach(queue) { q in
-                                    Button { selected = q.id } label: { TodayThumb(p: q, selected: q.id == p.id, small: true) }.buttonStyle(.plain)
+            GeometryReader { geo in
+                // Player grows and shrinks with the window; the thumbnail row always stays on screen.
+                let thumbsH: CGFloat = 118, headH: CGFloat = 48, pad: CGFloat = 22
+                let playerH = max(260, geo.size.height - pad * 2 - headH - thumbsH - 36)
+                let playerW = playerH * 9 / 16
+                let narrow = geo.size.width < playerW + 380 + 56
+                ScrollView(.vertical) {
+                    VStack(alignment: .leading, spacing: 16) {
+                        HStack(spacing: 10) {
+                            Text("Review").font(BT.font(20, .bold))
+                            CountChip(n: allQueue.count, tone: .pink)
+                            if let c = current, let i = queue.firstIndex(where: { $0.id == c.id }) {
+                                Text("· \(i + 1) of \(queue.count)").font(BT.font(13)).foregroundStyle(BT.muted)
+                            }
+                            Spacer(minLength: 8)
+                            BTSeg(options: kinds, selection: $kind).frame(maxWidth: 300)
+                        }
+                        .frame(height: headH - 16)
+                        if let p = current {
+                            if narrow {
+                                // small window: details go under the player
+                                VStack(alignment: .leading, spacing: 18) {
+                                    ReviewStage(project: p, autoplay: false, tiktokView: false).id(p.id)
+                                        .frame(width: playerW, height: playerH)
+                                    details(p)
+                                }
+                            } else {
+                                HStack(alignment: .top, spacing: 28) {
+                                    ReviewStage(project: p, autoplay: false, tiktokView: false).id(p.id)
+                                        .frame(width: playerW, height: playerH)
+                                    ScrollView { details(p) }.frame(maxHeight: playerH)
                                 }
                             }
-                            .padding(3)
+                            VStack(alignment: .leading, spacing: 8) {
+                                Text("Waiting for review · oldest first").font(BT.font(12.5, .semibold)).foregroundStyle(BT.muted)
+                                ScrollView(.horizontal) {
+                                    HStack(spacing: 10) {
+                                        ForEach(queue) { q in
+                                            Button { selected = q.id } label: { TodayThumb(p: q, selected: q.id == p.id, small: true).frame(height: 90) }
+                                                .buttonStyle(.plain)
+                                        }
+                                    }
+                                    .padding(3)
+                                }
+                            }
+                            .frame(height: thumbsH - 12, alignment: .top)
+                        } else {
+                            VStack(spacing: 10) {
+                                Image(systemName: "checkmark.circle.fill").font(.system(size: 40)).foregroundStyle(BT.green)
+                                Text("All caught up").font(BT.font(20, .bold))
+                                Text("Finished cuts and new text posts land here for review.").font(BT.font(13)).foregroundStyle(BT.muted)
+                            }
+                            .frame(maxWidth: .infinity).frame(height: max(260, geo.size.height - 140))
                         }
                     }
-                } else {
-                    VStack(spacing: 10) {
-                        Image(systemName: "checkmark.circle.fill").font(.system(size: 40)).foregroundStyle(BT.green)
-                        Text("All caught up").font(BT.font(20, .bold))
-                        Text("Finished cuts and new text posts land here for review.").font(BT.font(13)).foregroundStyle(BT.muted)
-                    }
-                    .frame(maxWidth: .infinity, maxHeight: .infinity)
+                    .padding(.horizontal, 28).padding(.vertical, pad)
+                    .frame(minHeight: geo.size.height, alignment: .topLeading)
                 }
             }
-            .padding(.horizontal, 28).padding(.vertical, 22)
-            .frame(maxWidth: .infinity, maxHeight: .infinity, alignment: .topLeading)
+            .frame(maxWidth: .infinity, maxHeight: .infinity)
         }
         .onDrop(of: [.movie, .fileURL], isTargeted: nil) { providers in
             var urls: [URL] = []
