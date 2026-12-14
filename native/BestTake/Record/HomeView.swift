@@ -70,7 +70,7 @@ struct HomeView: View {
             }
             .padding(.horizontal, 20)
             .padding(.top, 18)
-            .padding(.bottom, 28)
+            .padding(.bottom, 110)   // room for BestTake's bottom bar
         }
         .background(FT.bg.ignoresSafeArea())
         .sheet(item: $sheet) { which in

@@ -38,7 +38,10 @@ struct BestTakeApp: App {
 enum HomeTab: String, CaseIterable, Identifiable {
     case record = "Record", talkingHeads = "Talking heads", textPosts = "Text posts"
     var id: String { rawValue }
-    static var available: [HomeTab] { isPhone ? [.record, .talkingHeads, .textPosts] : [.talkingHeads, .textPosts] }
+    static var available: [HomeTab] { isPhone ? [.talkingHeads, .record, .textPosts] : [.talkingHeads, .textPosts] }
+    /// Short names for the iPhone's bottom bar.
+    var short: String { self == .talkingHeads ? "Talking" : self == .textPosts ? "Text" : "Record" }
+    var icon: String { self == .talkingHeads ? "person.wave.2" : self == .textPosts ? "textformat" : "record.circle" }
 }
 
 /// Home (header + tabs) or the editor, like the artifact's #home and #editor views.
@@ -58,12 +61,12 @@ struct BTRootView: View {
                 VStack(spacing: 0) {
                     header
                     if tab == .record {
-                        tabs.padding(.horizontal, 14).padding(.top, 20)
+                        if !isPhone { tabs.padding(.horizontal, 14).padding(.top, 20) }
                         RecordTab()
                     } else {
                     ScrollView {
                         VStack(alignment: .leading, spacing: 0) {
-                            tabs.padding(.bottom, 18)
+                            if !isPhone { tabs.padding(.bottom, 18) }
                             switch tab {
                             case .record: EmptyView()
                             case .talkingHeads: TalkingHeadsView(open: { openProject = $0 })
@@ -72,7 +75,7 @@ struct BTRootView: View {
                         }
                         .padding(.horizontal, isPhone ? 14 : 33)
                         .padding(.top, isPhone ? 20 : 40)
-                        .padding(.bottom, 40)
+                        .padding(.bottom, isPhone ? 110 : 40)   // room for the bottom bar
                         .frame(maxWidth: 1440)
                         .frame(maxWidth: .infinity)
                     }
@@ -80,6 +83,7 @@ struct BTRootView: View {
                 }
             }
         }
+        .overlay(alignment: .bottom) { if isPhone && openProject == nil { bottomBar } }
         .foregroundStyle(BT.text)
         .overlay { ModalLayer() }
         .btToasts()
@@ -104,7 +108,36 @@ struct BTRootView: View {
         .overlay(alignment: .bottom) { Rectangle().fill(BT.border).frame(height: 1) }
     }
 
-    /// .hometabs: full-width segmented tabs.
+    /// iPhone: floating bar at the bottom (Talking · Record · Text), like Cut AI's.
+    private var bottomBar: some View {
+        HStack(spacing: 4) {
+            ForEach(HomeTab.available) { t in
+                Button { withAnimation(.easeOut(duration: 0.18)) { tab = t } } label: {
+                    VStack(spacing: 4) {
+                        Image(systemName: tab == t && t == .record ? "record.circle.fill" : t.icon)
+                            .font(.system(size: t == .record ? 24 : 20, weight: .semibold))
+                            .frame(height: 26)
+                        Text(t.short).font(BT.font(11.5, .semibold))
+                    }
+                    .foregroundStyle(tab == t ? BT.accent : Color(hex: 0xA7A7B3))
+                    .frame(maxWidth: .infinity).frame(height: 58)
+                    .background(Capsule().fill(tab == t ? Color.white.opacity(0.08) : .clear))
+                    .contentShape(Rectangle())
+                }
+                .buttonStyle(.plain)
+                .accessibilityLabel(t.rawValue)
+                .accessibilityAddTraits(tab == t ? .isSelected : [])
+            }
+        }
+        .padding(6)
+        .background(Capsule().fill(.ultraThinMaterial).environment(\.colorScheme, .dark))
+        .background(Capsule().fill(Color(hex: 0x141418).opacity(0.85)))
+        .overlay(Capsule().stroke(Color.white.opacity(0.09)))
+        .shadow(color: .black.opacity(0.4), radius: 14, y: 6)
+        .padding(.horizontal, 22).padding(.bottom, 4)
+    }
+
+    /// .hometabs: full-width segmented tabs (Mac).
     private var tabs: some View {
         HStack(spacing: 2) {
             ForEach(HomeTab.available) { t in
