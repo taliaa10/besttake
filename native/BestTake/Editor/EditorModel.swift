@@ -388,7 +388,7 @@ final class EditorModel: ObservableObject {
         }
     }
 
-    func setFill(_ fill: Bool) { change { $0.fill = fill } }
+    func setFill(_ fill: Bool) { change { $0.fill = fill; $0.frameChosen = true } }
 
     // MARK: Playback
 

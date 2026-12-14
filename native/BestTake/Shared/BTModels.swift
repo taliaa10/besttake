@@ -157,7 +157,8 @@ struct BTProject: Codable, Identifiable, Equatable {
     var sounds: [BTPlacedSound] = []
     var effects: [BTEffect] = []
     var captions = BTCaptions()
-    var fill = true                   // Fill 9:16 vs Fit (bars)
+    var fill = false                  // Fit (bars, never crops) vs Fill 9:16 (crops clips that aren't 9:16)
+    var frameChosen = false           // you picked Fill/Fit yourself
     var overlapAudio = true
     var review = BTReview()
 
@@ -171,7 +172,7 @@ struct BTProject: Codable, Identifiable, Equatable {
         fromPhone = v(.fromPhone, false); isDemo = v(.isDemo, false); status = v(.status, "ready"); progress = v(.progress, 0); error = v(.error, nil)
         segments = v(.segments, []); baseline = v(.baseline, []); words = v(.words, []); waveform = v(.waveform, [])
         cut = v(.cut, CutSettings()); texts = v(.texts, []); images = v(.images, []); stickers = v(.stickers, []); tpBase = v(.tpBase, nil); sounds = v(.sounds, []); effects = v(.effects, [])
-        captions = v(.captions, BTCaptions()); fill = v(.fill, true); overlapAudio = v(.overlapAudio, true); review = v(.review, BTReview())
+        captions = v(.captions, BTCaptions()); frameChosen = v(.frameChosen, false); fill = frameChosen ? v(.fill, false) : false; overlapAudio = v(.overlapAudio, true); review = v(.review, BTReview())
     }
 
     var stage: BTStage {

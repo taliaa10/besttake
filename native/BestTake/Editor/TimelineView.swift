@@ -16,7 +16,7 @@ struct TimelineView: View {
 
     private let rulerH: CGFloat = 24
     private let ovH: CGFloat = 28, capH: CGFloat = 24, sndH: CGFloat = 26
-    private var vidH: CGFloat { compact ? 52 : 64 }
+    private var vidH: CGFloat { compact ? 58 : 64 }
     private var labelW: CGFloat { compact ? 74 : 84 }
     private let gap: CGFloat = 4
 
@@ -30,10 +30,110 @@ struct TimelineView: View {
         return out.isEmpty ? [[]] : out
     }
 
+    // phone (Cut AI-style): the playhead stays in the middle and the timeline slides under it
+    @State private var scrollPos = ScrollPosition(edge: .leading)
+    @State private var userScrolling = false
+
     var body: some View {
         GeometryReader { geo in
-            content(width: geo.size.width, height: geo.size.height)
+            if compact { phoneContent(width: geo.size.width, height: geo.size.height) }
+            else { content(width: geo.size.width, height: geo.size.height) }
         }
+    }
+
+    private func phoneContent(width: CGFloat, height: CGFloat) -> some View {
+        let total = CGFloat(max(m.total, 0.1))
+        let pps: CGFloat = max(20, (width - 48) / total * CGFloat(zoom))   // zoom 1 = whole video about one screen wide
+        let inset = width / 2
+        let contentW = total * pps
+        let textRows = m.p.texts.isEmpty ? [] : Self.rows(m.p.texts, start: { $0.start }, end: { $0.end })
+        let pics: [PicItem] = m.p.images.map { PicItem(id: $0.id, start: $0.start, end: $0.end, sticker: nil) } + m.p.stickers.map { PicItem(id: $0.id, start: $0.start, end: $0.end, sticker: $0.spec.name) }
+        let picRows = pics.isEmpty ? [] : Self.rows(pics, start: { $0.start }, end: { $0.end })
+        return ZStack(alignment: .topLeading) {
+            ScrollView(.horizontal, showsIndicators: false) {
+                HStack(alignment: .top, spacing: 0) {
+                    phoneLeading(inset, textRows: textRows.count, picRows: picRows.count)
+                    VStack(alignment: .leading, spacing: gap) {
+                        TimelineRuler(total: total, pps: pps, width: contentW, height: rulerH)
+                        videoLane(pps: pps)
+                        ForEach(Array(textRows.enumerated()), id: \.offset) { _, row in textLane(row, pps: pps) }
+                        ForEach(Array(picRows.enumerated()), id: \.offset) { _, row in imageLane(row, pps: pps) }
+                        if m.p.captions.enabled { captionLane(pps: pps) }
+                        if !m.p.sounds.isEmpty { soundLane(pps: pps) }
+                        Spacer(minLength: 0)
+                    }
+                    .frame(width: contentW, alignment: .leading)
+                    Color.clear.frame(width: inset)
+                }
+                .frame(height: height)
+                .contentShape(Rectangle())
+                .onTapGesture { if TimelineGate.ok { m.selectNone() } }
+            }
+            .scrollPosition($scrollPos)
+            .onScrollPhaseChange { _, phase in userScrolling = phase != .idle }
+            .onScrollGeometryChange(for: CGFloat.self, of: { $0.contentOffset.x }) { _, x in
+                // you're sliding the timeline: the video follows
+                if userScrolling && pinchBase == nil { m.seek(Double(min(contentW, max(0, x)) / pps)) }
+            }
+            .onChange(of: m.time) { if !userScrolling && pinchBase == nil { scrollPos.scrollTo(x: CGFloat(m.time) * pps) } }
+            .onChange(of: zoom) { scrollPos.scrollTo(x: CGFloat(m.time) * pps) }
+            .onAppear { scrollPos.scrollTo(x: CGFloat(m.time) * pps) }
+            .simultaneousGesture(
+                MagnifyGesture(minimumScaleDelta: 0.01)
+                    .onChanged { g in
+                        guard let setZoom else { return }
+                        TimelineGate.pinching()
+                        if pinchBase == nil { pinchBase = zoom }
+                        setZoom(min(24, max(1, (pinchBase ?? zoom) * g.magnification)))
+                    }
+                    .onEnded { _ in TimelineGate.pinching(); pinchBase = nil }
+            )
+            // the playhead: fixed in the middle
+            Rectangle().fill(Color.white).frame(width: 2, height: max(0, height - rulerH + 4))
+                .offset(x: inset - 1, y: rulerH - 4)
+                .allowsHitTesting(false)
+            // time counter on the ruler row (Cut AI)
+            HStack(spacing: 4) {
+                Text(btTime(m.time)).foregroundStyle(.white)
+                Text("/ \(btTime(m.total))").foregroundStyle(BT.muted)
+            }
+            .font(.system(size: 14, weight: .medium, design: .monospaced))
+            .padding(.leading, 14).padding(.trailing, 10)
+            .frame(height: rulerH)
+            .background(LinearGradient(colors: [BT.panel, BT.panel, BT.panel.opacity(0)], startPoint: .leading, endPoint: .trailing))
+            .allowsHitTesting(false)
+        }
+        .clipped()
+    }
+
+    /// The space before 0:00 on the phone: each lane's button sits next to where it starts (Cut AI).
+    private func phoneLeading(_ inset: CGFloat, textRows: Int, picRows: Int) -> some View {
+        func icon(_ name: String, _ h: CGFloat) -> some View {
+            Image(systemName: name).font(.system(size: 13, weight: .medium)).foregroundStyle(Color(hex: 0xC9C9D3))
+                .frame(width: 34, height: min(h, 30))
+                .background(RoundedRectangle(cornerRadius: 8).fill(Color(hex: 0x1F1F27)))
+                .frame(height: h)
+        }
+        return VStack(alignment: .trailing, spacing: gap) {
+            Color.clear.frame(height: rulerH)
+            Button { m.edit { $0.review.muteAll.toggle() } } label: {
+                VStack(spacing: 3) {
+                    MuteIcon(muted: m.p.review.muteAll).frame(width: 18, height: 18)
+                    Text(m.p.review.muteAll ? "Unmute" : "Mute clip\naudio").font(BT.font(10)).multilineTextAlignment(.center)
+                }
+                .foregroundStyle(m.p.review.muteAll ? BT.accent : Color(hex: 0xD6D6DE))
+                .frame(height: vidH)
+            }
+            .buttonStyle(.plain)
+            .accessibilityLabel(m.p.review.muteAll ? "Unmute video" : "Mute video")
+            ForEach(0..<textRows, id: \.self) { _ in icon("textformat", ovH) }
+            ForEach(0..<picRows, id: \.self) { _ in icon("photo", ovH) }
+            if m.p.captions.enabled { icon("captions.bubble", capH) }
+            if !m.p.sounds.isEmpty { icon("music.note", sndH) }
+            Spacer(minLength: 0)
+        }
+        .padding(.trailing, 12)
+        .frame(width: inset, alignment: .trailing)
     }
 
     private func content(width: CGFloat, height: CGFloat) -> some View {
@@ -54,12 +154,13 @@ struct TimelineView: View {
                     MagnifyGesture(minimumScaleDelta: 0.01)
                         .onChanged { g in
                             guard let setZoom else { return }
+                            TimelineGate.pinching()
                             let base = pinchBase ?? zoom
                             if pinchBase == nil { pinchBase = zoom }
                             setZoom(min(24, max(1, base * g.magnification)))
                             reader.scrollTo("playhead", anchor: .center)      // keep the playhead in view while you zoom
                         }
-                        .onEnded { _ in pinchBase = nil; reader.scrollTo("playhead", anchor: .center) }
+                        .onEnded { _ in TimelineGate.pinching(); pinchBase = nil; reader.scrollTo("playhead", anchor: .center) }
                 )
             }
         }
@@ -127,7 +228,7 @@ struct TimelineView: View {
         .frame(width: contentW + 40, alignment: .leading)
         .frame(maxHeight: .infinity)
         .contentShape(Rectangle())
-        .onTapGesture { m.selectNone() }
+        .onTapGesture { if TimelineGate.ok { m.selectNone() } }
         .simultaneousGesture(scrub(pps: pps))
         .onContinuousHover { phase in
             guard hoverPreview else { return }
@@ -140,7 +241,7 @@ struct TimelineView: View {
 
     private func scrub(pps: CGFloat) -> some Gesture {
         DragGesture(minimumDistance: 0).onChanged { g in
-            guard pinchBase == nil else { return }       // two fingers = zoom, not seek
+            guard pinchBase == nil, TimelineGate.ok else { return }       // two fingers = zoom, not seek
             m.seek(Double(max(0, g.location.x) / pps))
         }
     }
@@ -247,6 +348,14 @@ struct TimelineView: View {
     }
 }
 
+/// While you pinch the timeline (and a moment after), taps and drags on clips, text and sounds are ignored,
+/// so zooming never selects, moves or opens anything.
+enum TimelineGate {
+    static var pinchUntil = Date.distantPast
+    static var ok: Bool { Date() > pinchUntil }
+    static func pinching() { pinchUntil = Date().addingTimeInterval(0.45) }
+}
+
 struct Triangle: Shape {
     func path(in r: CGRect) -> Path { Path { p in p.move(to: CGPoint(x: r.minX, y: r.minY)); p.addLine(to: CGPoint(x: r.maxX, y: r.minY)); p.addLine(to: CGPoint(x: r.midX, y: r.maxY)); p.closeSubpath() } }
 }
@@ -320,15 +429,19 @@ struct OverlayBlock: View {
             .overlay(alignment: .leading) { if handles { edge { dl = $0 } done: { retime(Double($0 / pps), 0); dl = 0 } } }
             .overlay(alignment: .trailing) { if handles { edge { dr = $0 } done: { retime(0, Double($0 / pps)); dr = 0 } } }
             .offset(x: CGFloat(start) * pps + dl + dm)
-            .onTapGesture(perform: tap)
-            .gesture(DragGesture(minimumDistance: 3).onChanged { dm = $0.translation.width }.onEnded { g in
-                let d = Double(g.translation.width / pps); dm = 0; tap(); retime(d, d)
+            .onTapGesture { if TimelineGate.ok { tap() } }
+            .gesture(DragGesture(minimumDistance: 3).onChanged { g in dm = TimelineGate.ok ? g.translation.width : 0 }.onEnded { g in
+                defer { dm = 0 }
+                guard TimelineGate.ok else { return }        // part of a pinch: don't move anything
+                let d = Double(g.translation.width / pps); tap(); retime(d, d)
             })
     }
 
     private func edge(_ moving: @escaping (CGFloat) -> Void, done: @escaping (CGFloat) -> Void) -> some View {
         Rectangle().fill(Color.white.opacity(0.001)).frame(width: 8)
-            .gesture(DragGesture(minimumDistance: 1).onChanged { moving($0.translation.width) }.onEnded { done($0.translation.width) })
+            .gesture(DragGesture(minimumDistance: 1).onChanged { moving(TimelineGate.ok ? $0.translation.width : 0) }.onEnded { g in
+                if TimelineGate.ok { done(g.translation.width) } else { moving(0); done(0) }
+            })
             #if os(macOS)
             .onHover { inside in if inside { NSCursor.resizeLeftRight.push() } else { NSCursor.pop() } }
             #endif
@@ -406,7 +519,7 @@ struct SegmentBlock: View {
         .overlay(RoundedRectangle(cornerRadius: 7).stroke(selected ? Color.white : Color.clear, lineWidth: 2))
         .offset(x: start * pps + dragA)
         .onHover { hover = $0 }
-        .onTapGesture(perform: tap)
+        .onTapGesture { if TimelineGate.ok { tap() } }
     }
 
     private func tag(_ t: String) -> some View {
@@ -419,7 +532,9 @@ struct SegmentBlock: View {
     func handle(left: Bool, _ moving: @escaping (CGFloat) -> Void, done: @escaping (CGFloat) -> Void) -> some View {
         UnevenRoundedRectangle(topLeadingRadius: left ? 4 : 0, bottomLeadingRadius: left ? 4 : 0, bottomTrailingRadius: left ? 0 : 4, topTrailingRadius: left ? 0 : 4)
             .fill(BT.accent).frame(width: 9)
-            .gesture(DragGesture(minimumDistance: 1).onChanged { moving($0.translation.width) }.onEnded { done($0.translation.width) })
+            .gesture(DragGesture(minimumDistance: 1).onChanged { moving(TimelineGate.ok ? $0.translation.width : 0) }.onEnded { g in
+                if TimelineGate.ok { done(g.translation.width) } else { moving(0); done(0) }
+            })
             #if os(macOS)
             .onHover { inside in if inside { NSCursor.resizeLeftRight.push() } else { NSCursor.pop() } }
             #endif

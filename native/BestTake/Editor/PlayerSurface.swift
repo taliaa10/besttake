@@ -45,11 +45,11 @@ struct PreviewStage: View {
     @ObservedObject var m: EditorModel
     var tiktokView: Bool
     var zoom: Double = 1
-    var fullScreen = false        // fills the phone screen like TikTok does (sides trimmed on tall phones)
+    var fullScreen = false        // the whole 9:16 frame on the phone screen (black bars, never cropped)
 
     var body: some View {
         GeometryReader { geo in
-            let h = fullScreen ? max(geo.size.height, geo.size.width * 16 / 9) : min(geo.size.height, geo.size.width * 16 / 9) * zoom
+            let h = min(geo.size.height, geo.size.width * 16 / 9) * (fullScreen ? 1 : zoom)   // always the whole 9:16 frame, never cropped
             let w = h * 9 / 16
             ZStack {
                 RoundedRectangle(cornerRadius: fullScreen ? 0 : 10).fill(Color.black)
@@ -97,11 +97,7 @@ struct PreviewStage: View {
                 if let cap = m.currentCaption() {
                     TextItemView(item: TextDraw.caption(cap, m.p.captions), w: w, h: h)
                 }
-                if tiktokView {
-                    // full screen: TikTok's buttons sit on the phone's screen edges, like the real app
-                    if fullScreen { TikTokViewOverlay(m: m, w: min(w, geo.size.width), h: min(h, geo.size.height)) }
-                    else { TikTokViewOverlay(m: m, w: w, h: h) }
-                }
+                if tiktokView && !fullScreen { TikTokViewOverlay(m: m, w: w, h: h) }
                 if m.recutting {
                     VStack(spacing: 8) {
                         ProgressView(value: m.recutProgress).tint(BT.accent).frame(width: w * 0.6)
@@ -114,6 +110,7 @@ struct PreviewStage: View {
             .clipShape(RoundedRectangle(cornerRadius: fullScreen ? 0 : 10))
             .allowsHitTesting(!fullScreen)
             .frame(width: geo.size.width, height: geo.size.height)
+            .overlay { if tiktokView && fullScreen { TikTokViewOverlay(m: m, w: geo.size.width, h: geo.size.height) } }   // TikTok's buttons sit on the phone's screen edges
             .clipped()
         }
     }

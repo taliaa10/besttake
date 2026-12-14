@@ -446,45 +446,48 @@ struct PhoneEditor: View {
     var body: some View {
         VStack(spacing: 0) {
             // .mobbar
-            HStack(spacing: 8) {
-                Button(action: close) { Image(systemName: "chevron.left").font(.system(size: 15, weight: .semibold)).frame(width: 34, height: 34) }
-                    .buttonStyle(BTButtonStyle()).accessibilityLabel("Back to projects")
-                Text(m.p.name).font(BT.font(14, .semibold)).lineLimit(1)
-                Spacer()
-                Button("Export") { m.export() }.buttonStyle(BTButtonStyle(small: true))
-                Button(m.p.review.approved ? "Approved" : "Approve") { if m.approve() { approveExit() } }.buttonStyle(BTButtonStyle(kind: .primary, small: true))
+            ZStack {
+                Text(m.p.name).font(BT.font(15, .semibold)).lineLimit(1).padding(.horizontal, 140)
+                HStack(spacing: 8) {
+                    Button(action: close) { Image(systemName: "chevron.left").font(.system(size: 19, weight: .semibold)).frame(width: 36, height: 36) }
+                        .buttonStyle(.plain).foregroundStyle(.white).accessibilityLabel("Back to projects")
+                    Spacer()
+                    Button("Export") { m.export() }.buttonStyle(.plain).font(BT.font(15, .semibold)).foregroundStyle(BT.accent)
+                    Button(m.p.review.approved ? "Approved" : "Approve") { if m.approve() { approveExit() } }.buttonStyle(BTButtonStyle(kind: .primary, small: true))
+                }
             }
             .padding(.horizontal, 10).padding(.vertical, 6)
             .overlay(alignment: .bottom) { Rectangle().fill(BT.border).frame(height: 1) }
 
             PreviewStage(m: m, tiktokView: tiktokView).padding(.vertical, 8)
 
-            // .mobctl: time · play · undo · redo · TikTok view · Details
-            HStack(spacing: 4) {
+            // control row (Cut AI): expand · TikTok view — play — undo · redo · Details
+            HStack(spacing: 0) {
                 mic("arrow.up.left.and.arrow.down.right", "Play full screen") { m.selectNone(); fullScreen = true }
-                Text("\(btTime(m.time)) / \(btTime(m.total))").font(.system(size: 12, design: .monospaced)).foregroundStyle(BT.muted).frame(minWidth: 86, alignment: .leading)
-                Spacer()
-                Button { m.togglePlay() } label: { Image(systemName: m.playing ? "pause.fill" : "play.fill").font(.system(size: 21)).frame(width: 42, height: 42) }
-                    .buttonStyle(.plain).foregroundStyle(Color(hex: 0xEDEDF2)).accessibilityLabel(m.playing ? "Pause" : "Play")
-                Spacer()
+                mic("iphone", "TikTok view", on: tiktokView) { tiktokView.toggle() }
+                Spacer(minLength: 8)
+                Button { m.togglePlay() } label: { Image(systemName: m.playing ? "pause.fill" : "play.fill").font(.system(size: 26)).frame(width: 48, height: 48) }
+                    .buttonStyle(.plain).foregroundStyle(.white).accessibilityLabel(m.playing ? "Pause" : "Play")
+                Spacer(minLength: 8)
                 mic("arrow.uturn.backward", "Undo") { m.undo() }
                 mic("arrow.uturn.forward", "Redo") { m.redo() }
-                mic("iphone", "TikTok view", on: tiktokView) { tiktokView.toggle() }
                 Button { sheet = .details } label: {
                     HStack(spacing: 5) {
                         Circle().fill(library.product(for: m.p) == nil ? BT.amber : Color(hex: 0x7FE0B5)).frame(width: 7, height: 7)
-                        Text("Details").font(BT.font(12, .semibold))
+                        Text("Details").font(BT.font(12, .semibold)).lineLimit(1).fixedSize()
                     }
                     .padding(.horizontal, 11).frame(height: 30)
                     .background(Capsule().fill(Color(hex: 0x1B1B21))).overlay(Capsule().stroke(Color(hex: 0x34343F)))
                     .foregroundStyle(Color(hex: 0xEDEDF2))
+                    .fixedSize()
                 }
                 .buttonStyle(.plain).accessibilityLabel("Post details")
+                .padding(.leading, 4)
             }
-            .padding(.horizontal, 10).padding(.vertical, 4)
+            .padding(.horizontal, 12).padding(.vertical, 6)
 
             TimelineView(m: m, zoom: phoneZoom, compact: true, setZoom: { phoneZoom = $0 })
-                .frame(height: 170)
+                .frame(height: 196)
                 .background(BT.panel)
                 .overlay(alignment: .top) { Rectangle().fill(BT.border).frame(height: 1) }
 
@@ -506,7 +509,7 @@ struct PhoneEditor: View {
     }
 
     private func mic(_ name: String, _ label: String, on: Bool = false, _ action: @escaping () -> Void) -> some View {
-        Button(action: action) { Image(systemName: name).font(.system(size: 18)).frame(width: 36, height: 36) }
+        Button(action: action) { Image(systemName: name).font(.system(size: 20)).frame(width: 40, height: 40) }
             .buttonStyle(.plain).foregroundStyle(on ? BT.accent : Color(hex: 0xEDEDF2)).accessibilityLabel(label)
     }
 
