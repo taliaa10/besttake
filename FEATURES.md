@@ -4,6 +4,7 @@
 ⬜ = not built yet · ✅ = done · — = not needed (web only)
 
 ## Feature log (newest first)
+- 2026-12-13: Native sync: phase 3. The editor matches the artifact: video lane at the bottom; artifact checkboxes, selects, sliders and pills; TikTok view rebuilt from ttview.js; every panel restyled. Also added: Trakr (Refresh, pickers, Copy vault), animated stickers, 5 text styles (one renderer for preview + export), learning from edits, Make today's posts (lineup, button names, ★ first), shot types, multi-clip slots + Pick copy + Next sound, products CSV sheets, brand hashtags, video quality, Quality inspector, export note for the uploader, Export all approved, artifact-style dialogs + progress box, full keyboard shortcuts. iPhone recordings bar removed on Mac too. Not yet: showcase sync (needs BMC Coach / TikTok Shop API), running the uploader from the app, sticker export check.
 - 2026-12-13: Native sync: phase 2 — AI cut engine (ported engine.js) + Apple on-device speech, transcript, captions, sounds (starter pack rendered from sounds.js recipes), quick actions, pictures, add/replace clip, trim, rotation, Trakr copy, Content folder export, demo editor. Not yet: shot types view + text styles in Text posts, Make today's options, quality inspector, hover preview, Claude-picked takes, product sheet import/download, showcase sync, learning from tweaks.
 - 2026-12-13: Native sync: phase 1 built and tested (iPhone + Mac). Not yet: AI cut + speech, captions, transcript, sounds library, Trakr copy, images/stickers, add/replace clip, trim handles.
 - 2026-12-13: Baseline. Repo created from artifact version 1797201143-aa28. Everything below existed as of this date.
@@ -46,5 +47,3 @@
 | Export note (.json) next to each video for the uploader; Export all approved | app.js | ✅ | ✅ |
 | Artifact-style dialogs + progress box with minimize-to-bar | style.css | ✅ | ✅ |
 
-## Feature log
-- 2026-12-13 Native: timeline lanes match the artifact (video at the bottom), artifact controls (checkbox, select, slider, pills), TikTok view rebuilt from ttview.js, all panels restyled, Trakr, stickers, text styles, learning, Make today's posts, shot types, products sheets, quality inspector, artifact-style dialogs. iPhone recordings bar removed on Mac too.
