@@ -74,13 +74,14 @@ struct TrakrPicker: View {
     let kind: String
     let brand: String
     let title: String
+    var showTitle = true
     let onPick: (BTTrakr.Item) -> Void
     @State private var q = ""
     @State private var allBrands = false
     var body: some View {
         VStack(alignment: .leading, spacing: 10) {
             HStack {
-                Text(title).font(BT.font(14, .bold))
+                if showTitle { Text(title).font(BT.font(14, .bold)) }
                 Spacer()
                 Button("Refresh") { dismiss(); Modals.shared.showTrakr() }.buttonStyle(.plain).font(BT.font(12)).foregroundStyle(BT.accent).underline()
             }
@@ -97,7 +98,7 @@ struct TrakrPicker: View {
                             HStack(alignment: .top, spacing: 6) {
                                 Text(i.favorite == 1 ? "★" : " ").font(BT.font(12)).foregroundStyle(BT.amber).frame(width: 14)
                                 VStack(alignment: .leading, spacing: 3) {
-                                    Text(i.copyText).font(BT.font(13)).foregroundStyle(Color(hex: 0xEDEDF2)).lineLimit(4).multilineTextAlignment(.leading)
+                                    Text(i.copyText).font(BT.font(isPhone ? 15 : 13)).foregroundStyle(Color(hex: 0xEDEDF2)).lineLimit(4).multilineTextAlignment(.leading)
                                     Text((i.brands.isEmpty ? "General" : i.brands.joined(separator: ", ")) + (i.blocks.count > 1 ? " · \(i.blocks.count) blocks" : ""))
                                         .font(BT.font(11)).foregroundStyle(BT.muted)
                                 }
@@ -111,10 +112,10 @@ struct TrakrPicker: View {
                     }
                 }
             }
-            .frame(maxHeight: 320)
+            .frame(maxHeight: isPhone ? .infinity : 320)
         }
-        .padding(12)
-        .frame(width: 340)
+        .padding(isPhone ? 16 : 12)
+        .frame(width: isPhone ? nil : 340)
         .background(BT.surface).foregroundStyle(BT.text)
         .preferredColorScheme(.dark)
         .onAppear { if library.settings.trakr == nil { dismiss(); Modals.shared.showTrakr() } }
@@ -134,8 +135,8 @@ struct TrakrButton: View {
     var body: some View {
         Button(label) { open = true }
             .buttonStyle(BTButtonStyle(small: small))
-            .popover(isPresented: $open) {
-                TrakrPicker(kind: kind, brand: brand, title: title, onPick: onPick).environmentObject(library)
+            .btPicker(isPresented: $open, title: title) {
+                TrakrPicker(kind: kind, brand: brand, title: title, showTitle: !isPhone, onPick: onPick).environmentObject(library)
             }
     }
 }

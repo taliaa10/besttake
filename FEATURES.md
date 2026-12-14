@@ -48,3 +48,5 @@
 | Export note (.json) next to each video for the uploader; Export all approved | app.js | ✅ | ✅ |
 | Artifact-style dialogs + progress box with minimize-to-bar | style.css | ✅ | ✅ |
 
+
+- 2026-12-13 — iPhone UI pass: TikTok-style text editor (preview with dashed box, text bar + keyboard toggle, size/color/style/align/rotate tools, delete); panels are native slide-up sheets with Done; product/sound/Trakr pickers are sheets on iPhone (popovers on Mac); text alignment left/center/right (also in export); TikTok view + back button tap fixes.

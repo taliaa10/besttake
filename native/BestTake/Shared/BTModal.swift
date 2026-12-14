@@ -247,3 +247,31 @@ struct ModalLayer: View {
         #endif
     }
 }
+
+extension View {
+    /// A pick list: a small popover on the Mac; on iPhone a half-height sheet you can drag up,
+    /// with a grab handle and the list filling the width (no floating box).
+    func btPicker<C: View>(isPresented: Binding<Bool>, title: String, @ViewBuilder content: @escaping () -> C) -> some View {
+        #if os(macOS)
+        popover(isPresented: isPresented, arrowEdge: .bottom, content: content)
+        #else
+        sheet(isPresented: isPresented) {
+            VStack(alignment: .leading, spacing: 0) {
+                HStack {
+                    Text(title).font(BT.font(17, .semibold))
+                    Spacer()
+                    Button("Done") { isPresented.wrappedValue = false }.font(BT.font(16, .semibold)).foregroundStyle(BT.accent)
+                }
+                .padding(.horizontal, 18).padding(.top, 18).padding(.bottom, 6)
+                content().frame(maxWidth: .infinity, maxHeight: .infinity, alignment: .top)
+            }
+            .foregroundStyle(BT.text)
+            .presentationDetents([.medium, .large])
+            .presentationDragIndicator(.visible)
+            .presentationBackground(Color(hex: 0x17171B))
+            .presentationCornerRadius(22)
+            .preferredColorScheme(.dark)
+        }
+        #endif
+    }
+}

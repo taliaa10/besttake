@@ -85,6 +85,7 @@ struct BTTextOverlay: Codable, Identifiable, Equatable {
     var boxColor: String = "#FFFFFF"
     var rotation: Double = 0
     var style: String = "box"         // plain · outline · box · soft · shadow (artifact TEXT_PRESETS)
+    var align: String = "center"      // left · center · right
     /// Text size in px on a 1080-wide frame (older projects stored a multiplier).
     var px: Double { size < 10 ? size * 47 : size }
 
@@ -105,7 +106,7 @@ struct BTTextOverlay: Codable, Identifiable, Equatable {
         func v<T: Decodable>(_ k: CodingKeys, _ def: T) -> T { (try? c.decodeIfPresent(T.self, forKey: k)) ?? def }
         id = v(.id, UUID()); text = v(.text, ""); start = v(.start, 0); end = v(.end, 3); x = v(.x, 0.5); y = v(.y, 0.3)
         size = v(.size, 64); textColor = v(.textColor, "#111114"); boxColor = v(.boxColor, "#FFFFFF"); rotation = v(.rotation, 0)
-        style = v(.style, "box")
+        style = v(.style, "box"); align = v(.align, "center")
     }
 }
 

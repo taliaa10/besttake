@@ -426,6 +426,8 @@ struct FullScreenPlayer: View {
     }
 }
 
+struct EditID: Identifiable { let id: UUID }
+
 enum PhoneSheet: String, Identifiable {
     case details, speed, text, sounds, captions, quick, frame, transcript, image, copy
     var id: String { rawValue }
@@ -442,6 +444,7 @@ struct PhoneEditor: View {
     @State private var pickingImage = false
     @State private var fullScreen = false
     @State private var phoneZoom = 1.0
+    @State private var editingText: UUID?
 
     var body: some View {
         VStack(spacing: 0) {
@@ -449,17 +452,21 @@ struct PhoneEditor: View {
             ZStack {
                 Text(m.p.name).font(BT.font(15, .semibold)).lineLimit(1).padding(.horizontal, 140)
                 HStack(spacing: 8) {
-                    Button(action: close) { Image(systemName: "chevron.left").font(.system(size: 19, weight: .semibold)).frame(width: 36, height: 36) }
+                    Button { m.player.pause(); m.saveQuietly(); close() } label: {
+                        Image(systemName: "chevron.left").font(.system(size: 19, weight: .semibold)).frame(width: 44, height: 44).contentShape(Rectangle())
+                    }
                         .buttonStyle(.plain).foregroundStyle(.white).accessibilityLabel("Back to projects")
                     Spacer()
                     Button("Export") { m.export() }.buttonStyle(.plain).font(BT.font(15, .semibold)).foregroundStyle(BT.accent)
                     Button(m.p.review.approved ? "Approved" : "Approve") { if m.approve() { approveExit() } }.buttonStyle(BTButtonStyle(kind: .primary, small: true))
                 }
             }
-            .padding(.horizontal, 10).padding(.vertical, 6)
+            .padding(.horizontal, 6).padding(.vertical, 2)
+            .background(BT.bg)
             .overlay(alignment: .bottom) { Rectangle().fill(BT.border).frame(height: 1) }
+            .zIndex(2)   // always on top: the video can't swallow taps meant for Back / Export / Approve
 
-            PreviewStage(m: m, tiktokView: tiktokView).padding(.vertical, 8)
+            PreviewStage(m: m, tiktokView: tiktokView).padding(.vertical, 8).clipped().contentShape(Rectangle())
 
             // control row (Cut AI): expand · TikTok view — play — undo · redo · Details
             HStack(spacing: 0) {
@@ -494,7 +501,28 @@ struct PhoneEditor: View {
             tools
         }
         .background(BT.bg.contentShape(Rectangle()).onTapGesture { m.selectNone() })
-        .overlay { phoneSheet }
+        .sheet(item: $sheet) { s in
+            VStack(spacing: 0) {
+                HStack {
+                    Text(title(s)).font(BT.font(17, .semibold))
+                    Spacer()
+                    Button("Done") { sheet = nil }.font(BT.font(16, .semibold)).foregroundStyle(BT.accent)
+                }
+                .padding(.horizontal, 18).padding(.top, 20).padding(.bottom, 8)
+                ScrollView { sheetContent(s).padding(.horizontal, 18).padding(.bottom, 34) }
+            }
+            .foregroundStyle(BT.text)
+            .environmentObject(library)
+            .presentationDetents([.medium, .large])
+            .presentationDragIndicator(.visible)
+            .presentationBackground(Color(hex: 0x18181D))
+            .presentationBackgroundInteraction(.enabled(upThrough: .medium))   // the video stays usable above it
+            .presentationCornerRadius(22)
+            .preferredColorScheme(.dark)
+        }
+        .fullScreenCover(item: Binding(get: { editingText.map { EditID(id: $0) } }, set: { editingText = $0?.id })) { e in
+            PhoneTextEditor(m: m, id: e.id) { editingText = nil }
+        }
         .btModal(item: $picker) { k in
             ClipPickerSheet(title: k == .add ? "Add a clip" : "Replace the clip with…", close: { picker = nil }) { c in k == .add ? m.addClip(c) : m.replaceClip(c) }
                 .environmentObject(library)
@@ -504,60 +532,28 @@ struct PhoneEditor: View {
         }
         .fullScreenCover(isPresented: $fullScreen) { FullScreenPlayer(m: m, tiktokView: $tiktokView) }
         .onChange(of: m.selectedSound) { if m.selectedSound != nil { sheet = .sounds } }
-        .onChange(of: m.selectedText) { if m.selectedText != nil && sheet == nil { sheet = .text } }
+        .onChange(of: m.selectedText) { if let id = m.selectedText, sheet == nil, editingText == nil { editingText = id } }
         .onChange(of: m.selectedSticker) { if m.selectedSticker != nil && sheet == nil { sheet = .text } }
     }
 
     private func mic(_ name: String, _ label: String, on: Bool = false, _ action: @escaping () -> Void) -> some View {
-        Button(action: action) { Image(systemName: name).font(.system(size: 20)).frame(width: 40, height: 40) }
+        Button(action: action) { Image(systemName: name).font(.system(size: 20)).frame(width: 44, height: 44).contentShape(Rectangle()) }
             .buttonStyle(.plain).foregroundStyle(on ? BT.accent : Color(hex: 0xEDEDF2)).accessibilityLabel(label)
     }
 
-    private var title: String {
-        switch sheet {
+    private func title(_ s: PhoneSheet) -> String {
+        switch s {
         case .details: return "Post details"
         case .speed: return "Speed"
-        case .text, .image: return "Text"
+        case .text: return "Stickers & pictures"
+        case .image: return "Picture"
         case .sounds: return "Sounds"
         case .captions: return "Captions"
         case .quick: return "Quick actions"
         case .frame: return "Frame"
         case .transcript: return "Transcript"
         case .copy: return "Copy vault"
-        case nil: return ""
         }
-    }
-
-    /// .msheet: slides up from the bottom (62% tall max), grab bar, title + ✕, dims the editor a little.
-    @ViewBuilder private var phoneSheet: some View {
-        ZStack(alignment: .bottom) {
-            if sheet != nil {
-                Color.black.opacity(0.35).ignoresSafeArea().onTapGesture { sheet = nil; m.selectNone() }.transition(.opacity)
-                GeometryReader { g in
-                    VStack(spacing: 0) {
-                        Spacer(minLength: 0)
-                        VStack(spacing: 0) {
-                            RoundedRectangle(cornerRadius: 3).fill(Color(hex: 0x3A3A46)).frame(width: 38, height: 5).padding(.top, 8).padding(.bottom, 2)
-                            HStack {
-                                Text(title).font(BT.font(15, .bold))
-                                Spacer()
-                                Button { sheet = nil } label: { Image(systemName: "xmark").font(.system(size: 13, weight: .semibold)).frame(width: 32, height: 32) }
-                                    .buttonStyle(BTButtonStyle()).accessibilityLabel("Close")
-                            }
-                            .padding(.horizontal, 16).padding(.top, 4).padding(.bottom, 8)
-                            ScrollView { if let s = sheet { sheetContent(s).padding(.horizontal, 16).padding(.bottom, 30) } }
-                        }
-                        .frame(maxHeight: g.size.height * 0.62)
-                        .background(UnevenRoundedRectangle(topLeadingRadius: 18, topTrailingRadius: 18).fill(Color(hex: 0x18181D)).ignoresSafeArea(edges: .bottom))
-                        .overlay(alignment: .top) { UnevenRoundedRectangle(topLeadingRadius: 18, topTrailingRadius: 18).stroke(Color(hex: 0x2A2A33)).frame(height: 30) }
-                        .gesture(DragGesture().onEnded { if $0.translation.height > 50 { sheet = nil } })
-                    }
-                }
-                .transition(.move(edge: .bottom))
-            }
-        }
-        .animation(.spring(response: 0.25, dampingFraction: 0.9), value: sheet)
-        .foregroundStyle(BT.text)
     }
 
     /// .mobtools: one scrollable row of tools (mobile.js), with the artifact's separators.
@@ -570,8 +566,11 @@ struct PhoneEditor: View {
                 tool(m.p.review.muteAll ? "Unmute" : "Mute", m.p.review.muteAll ? "speaker.slash" : "speaker.wave.1") { m.edit { $0.review.muteAll.toggle() } }
                 tool("Speed", "gauge.with.dots.needle.33percent", on: sheet == .speed) { sheet = .speed }
                 sep
-                tool("Add text", "textformat") { m.addText(); sheet = .text }
-                tool("Edit text", "pencil.line", on: sheet == .text) { if m.selectedText == nil { m.selectedText = m.p.texts.first?.id }; sheet = .text }
+                tool("Add text", "textformat") { m.addText(); editingText = m.selectedText }
+                tool("Edit text", "pencil.line") {
+                    let id = m.selectedText ?? m.p.texts.first { m.time >= $0.start && m.time <= $0.end }?.id ?? m.p.texts.first?.id
+                    if let id { editingText = id } else { Toast.shared.show("No text yet. Tap Add text") }
+                }
                 tool("Image", "photo") { pickingImage = true }
                 tool("Sticker", "star") { sheet = .text }
                 tool("Sounds", "music.note", on: sheet == .sounds) { sheet = .sounds }

@@ -179,7 +179,7 @@ struct ProductPicker: View {
             .contentShape(Rectangle())
         }
         .buttonStyle(.plain)
-        .popover(isPresented: $open, arrowEdge: .bottom) { pop }
+        .btPicker(isPresented: $open, title: "Product") { pop }
     }
 
     private func score(_ p: BTProduct) -> Int {
@@ -210,10 +210,10 @@ struct ProductPicker: View {
                         .buttonStyle(.plain)
                 }
             }
-            .frame(maxHeight: 320)
+            .frame(maxHeight: isPhone ? .infinity : 320)
         }
-        .padding(6)
-        .frame(width: 300)
+        .padding(isPhone ? 14 : 6)
+        .frame(width: isPhone ? nil : 300)
         .background(Color(hex: 0x17171B))
         .preferredColorScheme(.dark)
     }
@@ -241,10 +241,10 @@ struct ProductPicker: View {
                     if p.key == selected { Text("✓").foregroundStyle(Color(hex: 0x7EE2A8)) }
                     Text(p.name).lineLimit(1)
                 }
-                .font(BT.font(13))
-                if !sub.isEmpty { Text(sub).font(BT.font(11)).foregroundStyle(BT.text.opacity(0.55)).lineLimit(1) }
+                .font(BT.font(isPhone ? 15 : 13))
+                if !sub.isEmpty { Text(sub).font(BT.font(isPhone ? 12.5 : 11)).foregroundStyle(BT.text.opacity(0.55)).lineLimit(1) }
             }
-            .padding(.horizontal, 8).padding(.vertical, 6)
+            .padding(.horizontal, 8).padding(.vertical, isPhone ? 11 : 6)
             .frame(maxWidth: .infinity, alignment: .leading)
             .background(RoundedRectangle(cornerRadius: 6).fill(p.key == selected ? Color(hex: 0x25252C) : .clear))
             .contentShape(Rectangle())
@@ -264,7 +264,7 @@ struct SoundNoteMenu: View {
             .buttonStyle(BTButtonStyle(small: true))
             .help("Pick from your sounds")
             .accessibilityLabel("Pick from your sounds")
-            .popover(isPresented: $open) {
+            .btPicker(isPresented: $open, title: "Sound to add in TikTok") {
                 let last = library.settings.tpSoundLast
                 let sorted = library.settings.tpSounds.sorted { (last[$0.id] ?? .distantPast) < (last[$1.id] ?? .distantPast) }
                 ScrollView {
@@ -272,10 +272,10 @@ struct SoundNoteMenu: View {
                         ForEach(sorted) { s in
                             Button { pick(s); open = false } label: {
                                 VStack(alignment: .leading, spacing: 2) {
-                                    Text(s.name).font(BT.font(13)).foregroundStyle(BT.text)
-                                    Text([s.note, Self.ago(last[s.id])].filter { !$0.isEmpty }.joined(separator: " · ")).font(BT.font(11)).foregroundStyle(BT.muted)
+                                    Text(s.name).font(BT.font(isPhone ? 15 : 13)).foregroundStyle(BT.text)
+                                    Text([s.note, Self.ago(last[s.id])].filter { !$0.isEmpty }.joined(separator: " · ")).font(BT.font(isPhone ? 12.5 : 11)).foregroundStyle(BT.muted)
                                 }
-                                .padding(.horizontal, 10).padding(.vertical, 7)
+                                .padding(.horizontal, 10).padding(.vertical, isPhone ? 11 : 7)
                                 .frame(maxWidth: .infinity, alignment: .leading)
                                 .background(RoundedRectangle(cornerRadius: 6).fill(s.name == current ? Color(hex: 0x25252C) : .clear))
                                 .contentShape(Rectangle())
@@ -283,9 +283,9 @@ struct SoundNoteMenu: View {
                             .buttonStyle(.plain)
                         }
                     }
-                    .padding(6)
+                    .padding(isPhone ? 10 : 6)
                 }
-                .frame(width: 340).frame(maxHeight: 360)
+                .frame(width: isPhone ? nil : 340).frame(maxHeight: isPhone ? .infinity : 360)
                 .background(Color(hex: 0x17171B))
                 .preferredColorScheme(.dark)
             }
@@ -409,10 +409,12 @@ struct StyleChips: View {
         }
     }
 
-    @ViewBuilder private func sample(_ p: BTTextOverlay.Preset) -> some View {
-        let base = Text("Aa").font(BTFonts.video(14))
+    private func sample(_ p: BTTextOverlay.Preset) -> some View { Self.sample(p, size: 14) }
+
+    @ViewBuilder static func sample(_ p: BTTextOverlay.Preset, size: CGFloat) -> some View {
+        let base = Text("Aa").font(BTFonts.video(size))
         switch p.style {
-        case "outline": TikTokText(text: "Aa", size: 14, color: .white, outline: true)
+        case "outline": TikTokText(text: "Aa", size: size, color: .white, outline: true)
         case "box": base.foregroundStyle(Color.black).padding(.horizontal, 5).padding(.vertical, 2).background(RoundedRectangle(cornerRadius: 4).fill(Color.white))
         case "soft": base.foregroundStyle(Color.white).padding(.horizontal, 5).padding(.vertical, 2).background(RoundedRectangle(cornerRadius: 4).fill(Color.white.opacity(0.5)))
         case "shadow": base.foregroundStyle(Color.white).shadow(color: .black.opacity(0.65), radius: 2, y: 1)

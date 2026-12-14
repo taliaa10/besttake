@@ -16,10 +16,11 @@ enum TextDraw {
         var style: String
         var upper = false
         var rotation: Double = 0
+        var align = "center"
     }
 
     static func item(_ t: BTTextOverlay) -> Item {
-        Item(text: t.text, x: t.x, y: t.y, px: t.px, color: t.textColor, bg: t.boxColor.count > 7 ? nil : t.boxColor, style: t.style, rotation: t.rotation)
+        Item(text: t.text, x: t.x, y: t.y, px: t.px, color: t.textColor, bg: t.boxColor.count > 7 ? nil : t.boxColor, style: t.style, rotation: t.rotation, align: t.align)
     }
 
     static func caption(_ text: String, _ c: BTCaptions) -> Item {
@@ -69,13 +70,17 @@ enum TextDraw {
         let bw = maxW + padX * 2, bh = CGFloat(lines.count) * lh + padY * 2
         let cx = W * CGFloat(it.x), cy = H * CGFloat(it.y)
         let y0 = cy - bh / 2
+        // each line's center: all centered, or lined up on the left / right edge of the block
+        func lineX(_ lw: CGFloat) -> CGFloat {
+            it.align == "left" ? cx - bw / 2 + padX + lw / 2 : it.align == "right" ? cx + bw / 2 - padX - lw / 2 : cx
+        }
         c.saveGState()
         if it.rotation != 0 { c.translateBy(x: cx, y: cy); c.rotate(by: CGFloat(it.rotation * .pi / 180)); c.translateBy(x: -cx, y: -cy) }
         if boxed {
             let r = fs * 0.26
             let rows: [(L: CGFloat, R: CGFloat, T: CGFloat, B: CGFloat)] = ctl.enumerated().map { i, l in
-                let w = width(l) + padX * 2
-                return (cx - w / 2, cx + w / 2, i == 0 ? y0 : y0 + padY + lh * CGFloat(i), i == ctl.count - 1 ? y0 + bh : y0 + padY + lh * CGFloat(i + 1))
+                let w = width(l) + padX * 2, lc = lineX(width(l))
+                return (lc - w / 2, lc + w / 2, i == 0 ? y0 : y0 + padY + lh * CGFloat(i), i == ctl.count - 1 ? y0 + bh : y0 + padY + lh * CGFloat(i + 1))
             }
             let p = CGMutablePath()
             for o in rows { p.addRoundedRect(in: CGRect(x: o.L, y: o.T, width: o.R - o.L, height: o.B - o.T), cornerWidth: min(r, (o.R - o.L) / 2), cornerHeight: min(r, (o.B - o.T) / 2)) }
@@ -109,7 +114,7 @@ enum TextDraw {
             // canvas textBaseline 'middle' ≈ baseline at mid + (ascent − descent)/2
             let base = midY + (asc - desc) / 2
             c.saveGState()
-            c.translateBy(x: cx - w / 2, y: base)
+            c.translateBy(x: lineX(w) - w / 2, y: base)
             c.scaleBy(x: 1, y: -1)       // CoreText draws y-up
             c.textPosition = .zero
             if lw > 0 {
