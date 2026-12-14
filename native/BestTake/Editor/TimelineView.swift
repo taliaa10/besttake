@@ -57,11 +57,20 @@ struct TimelineView: View {
     private func labels(textRows: Int, picRows: Int) -> some View {
         VStack(alignment: .leading, spacing: gap) {
             Color.clear.frame(height: rulerH)
-            Spacer(minLength: 0)
+            if compact { videoLabel }     // phone: video on top, everything else under it
+            else { Spacer(minLength: 0) }
             ForEach(0..<textRows, id: \.self) { i in label(i == 0 ? "Text" : "", ovH) }
             ForEach(0..<picRows, id: \.self) { i in label(i == 0 ? "Overlays" : "", ovH) }
             if m.p.captions.enabled { label("Captions", capH) }
             if !m.p.sounds.isEmpty { label("Sounds", sndH) }
+            if compact { Spacer(minLength: 0) } else { videoLabel }
+        }
+        .padding(.leading, compact ? 8 : 16).padding(.bottom, 10)
+        .frame(width: labelW, alignment: .leading)
+        .lineLimit(1)
+    }
+
+    private var videoLabel: some View {
             HStack(spacing: 6) {
                 Text("Video")
                 Button { m.edit { $0.review.muteAll.toggle() } } label: {
@@ -76,10 +85,6 @@ struct TimelineView: View {
                 .accessibilityLabel(m.p.review.muteAll ? "Unmute video" : "Mute video")
             }
             .font(BT.font(11)).foregroundStyle(BT.muted).frame(height: vidH)
-        }
-        .padding(.leading, compact ? 8 : 16).padding(.bottom, 10)
-        .frame(width: labelW, alignment: .leading)
-        .lineLimit(1)
     }
 
     private func lanes(total: CGFloat, pps: CGFloat, contentW: CGFloat, textRows: [[BTTextOverlay]], picRows: [[PicItem]]) -> some View {
@@ -87,12 +92,12 @@ struct TimelineView: View {
         return ZStack(alignment: .topLeading) {
             VStack(alignment: .leading, spacing: gap) {
                 TimelineRuler(total: total, pps: pps, width: contentW, height: rulerH)
-                Spacer(minLength: 0)
+                if compact { videoLane(pps: pps) } else { Spacer(minLength: 0) }
                 ForEach(Array(textRows.enumerated()), id: \.offset) { _, row in textLane(row, pps: pps) }
                 ForEach(Array(picRows.enumerated()), id: \.offset) { _, row in imageLane(row, pps: pps) }
                 if m.p.captions.enabled { captionLane(pps: pps) }
                 if !m.p.sounds.isEmpty { soundLane(pps: pps) }
-                videoLane(pps: pps)
+                if compact { Spacer(minLength: 0) } else { videoLane(pps: pps) }
             }
             .padding(.bottom, 10)
             Rectangle().fill(Color.white).frame(width: 2)

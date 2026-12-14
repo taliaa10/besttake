@@ -45,13 +45,14 @@ struct PreviewStage: View {
     @ObservedObject var m: EditorModel
     var tiktokView: Bool
     var zoom: Double = 1
+    var fullScreen = false        // fills the phone screen like TikTok does (sides trimmed on tall phones)
 
     var body: some View {
         GeometryReader { geo in
-            let h = min(geo.size.height, geo.size.width * 16 / 9) * zoom
+            let h = fullScreen ? max(geo.size.height, geo.size.width * 16 / 9) : min(geo.size.height, geo.size.width * 16 / 9) * zoom
             let w = h * 9 / 16
             ZStack {
-                RoundedRectangle(cornerRadius: 10).fill(Color.black)
+                RoundedRectangle(cornerRadius: fullScreen ? 0 : 10).fill(Color.black)
                 PlayerSurface(player: m.player)
                 ForEach(m.p.texts.filter { m.time >= $0.start && m.time <= $0.end }) { t in
                     let it = TextDraw.item(t)
@@ -94,7 +95,11 @@ struct PreviewStage: View {
                 if let cap = m.currentCaption() {
                     TextItemView(item: TextDraw.caption(cap, m.p.captions), w: w, h: h)
                 }
-                if tiktokView { TikTokViewOverlay(m: m, w: w, h: h) }
+                if tiktokView {
+                    // full screen: TikTok's buttons sit on the phone's screen edges, like the real app
+                    if fullScreen { TikTokViewOverlay(m: m, w: min(w, geo.size.width), h: min(h, geo.size.height)) }
+                    else { TikTokViewOverlay(m: m, w: w, h: h) }
+                }
                 if m.recutting {
                     VStack(spacing: 8) {
                         ProgressView(value: m.recutProgress).tint(BT.accent).frame(width: w * 0.6)
@@ -104,8 +109,10 @@ struct PreviewStage: View {
                 }
             }
             .frame(width: w, height: h)
-            .clipShape(RoundedRectangle(cornerRadius: 10))
-            .frame(maxWidth: .infinity, maxHeight: .infinity)
+            .clipShape(RoundedRectangle(cornerRadius: fullScreen ? 0 : 10))
+            .allowsHitTesting(!fullScreen)
+            .frame(width: geo.size.width, height: geo.size.height)
+            .clipped()
         }
     }
 }

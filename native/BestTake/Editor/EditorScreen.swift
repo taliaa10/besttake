@@ -370,6 +370,61 @@ struct KeysSheet: View {
 // MARK: - iPhone
 #if os(iOS)
 
+/// Full-screen preview: the video at phone size, so you see it the way it'll look on TikTok.
+/// Tap to play / pause. TikTok view puts TikTok's buttons on top. Nothing here is exported.
+struct FullScreenPlayer: View {
+    @ObservedObject var m: EditorModel
+    @Binding var tiktokView: Bool
+    @Environment(\.dismiss) private var dismiss
+    @State private var chrome = true
+
+    var body: some View {
+        ZStack {
+            Color.black.ignoresSafeArea()
+            PreviewStage(m: m, tiktokView: tiktokView, fullScreen: true)
+                .ignoresSafeArea()
+                .contentShape(Rectangle())
+                .onTapGesture { m.togglePlay(); withAnimation { chrome = !m.playing } }
+            if chrome || !m.playing {
+                VStack {
+                    HStack {
+                        Button { m.player.pause(); dismiss() } label: {
+                            Image(systemName: "arrow.down.right.and.arrow.up.left").font(.system(size: 16, weight: .semibold))
+                                .frame(width: 40, height: 40).background(Circle().fill(Color.black.opacity(0.45)))
+                        }
+                        .accessibilityLabel("Exit full screen")
+                        Spacer()
+                        Button { tiktokView.toggle() } label: {
+                            Label("TikTok view", systemImage: "iphone").font(BT.font(13, .semibold))
+                                .padding(.horizontal, 12).frame(height: 34)
+                                .background(Capsule().fill(tiktokView ? BT.accent : Color.black.opacity(0.45)))
+                        }
+                    }
+                    .padding(.horizontal, 16).padding(.top, 8)
+                    Spacer()
+                    if !m.playing {
+                        Image(systemName: "play.fill").font(.system(size: 34)).frame(width: 76, height: 76)
+                            .background(Circle().fill(Color.black.opacity(0.45))).allowsHitTesting(false)
+                    }
+                    Spacer()
+                    // scrub bar
+                    VStack(spacing: 4) {
+                        BTRange(v: Binding(get: { m.time }, set: { m.seek($0) }), range: 0...max(0.1, m.total))
+                        HStack { Text(btTime(m.time)); Spacer(); Text(btTime(m.total)) }.font(.system(size: 11, design: .monospaced)).foregroundStyle(.white.opacity(0.8))
+                    }
+                    .padding(.horizontal, 20).padding(.bottom, 14)
+                }
+                .foregroundStyle(.white)
+                .transition(.opacity)
+            }
+        }
+        .statusBarHidden()
+        .persistentSystemOverlays(.hidden)
+        .onAppear { if !m.playing { m.togglePlay(); chrome = false } }
+        .onDisappear { m.player.pause() }
+    }
+}
+
 enum PhoneSheet: String, Identifiable {
     case details, speed, text, sounds, captions, quick, frame, transcript, image, copy
     var id: String { rawValue }
@@ -384,6 +439,7 @@ struct PhoneEditor: View {
     @State private var tiktokView = false
     @State private var picker: ClipPick?
     @State private var pickingImage = false
+    @State private var fullScreen = false
 
     var body: some View {
         VStack(spacing: 0) {
@@ -403,7 +459,8 @@ struct PhoneEditor: View {
 
             // .mobctl: time · play · undo · redo · TikTok view · Details
             HStack(spacing: 4) {
-                Text("\(btTime(m.time)) / \(btTime(m.total))").font(.system(size: 12, design: .monospaced)).foregroundStyle(BT.muted).frame(minWidth: 96, alignment: .leading)
+                mic("arrow.up.left.and.arrow.down.right", "Play full screen") { m.selectNone(); fullScreen = true }
+                Text("\(btTime(m.time)) / \(btTime(m.total))").font(.system(size: 12, design: .monospaced)).foregroundStyle(BT.muted).frame(minWidth: 86, alignment: .leading)
                 Spacer()
                 Button { m.togglePlay() } label: { Image(systemName: m.playing ? "pause.fill" : "play.fill").font(.system(size: 21)).frame(width: 42, height: 42) }
                     .buttonStyle(.plain).foregroundStyle(Color(hex: 0xEDEDF2)).accessibilityLabel(m.playing ? "Pause" : "Play")
@@ -440,6 +497,7 @@ struct PhoneEditor: View {
         .fileImporter(isPresented: $pickingImage, allowedContentTypes: [.image], allowsMultipleSelection: false) { r in
             if case .success(let urls) = r, let u = urls.first { m.addImage(u); sheet = .image }
         }
+        .fullScreenCover(isPresented: $fullScreen) { FullScreenPlayer(m: m, tiktokView: $tiktokView) }
         .onChange(of: m.selectedSound) { if m.selectedSound != nil { sheet = .sounds } }
         .onChange(of: m.selectedText) { if m.selectedText != nil && sheet == nil { sheet = .text } }
         .onChange(of: m.selectedSticker) { if m.selectedSticker != nil && sheet == nil { sheet = .text } }
