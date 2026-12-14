@@ -110,7 +110,13 @@ struct PreviewStage: View {
             .clipShape(RoundedRectangle(cornerRadius: fullScreen ? 0 : 10))
             .allowsHitTesting(!fullScreen)
             .frame(width: geo.size.width, height: geo.size.height)
-            .overlay { if tiktokView && fullScreen { TikTokViewOverlay(m: m, w: geo.size.width, h: geo.size.height) } }   // TikTok's buttons sit on the phone's screen edges
+            .overlay {
+                if tiktokView && fullScreen {
+                    // the video is letterboxed: keep the bottom buttons above the bar under it
+                    let vh = min(geo.size.height, geo.size.width * 16 / 9)
+                    TikTokViewOverlay(m: m, w: geo.size.width, h: geo.size.height, bottomInset: max(0, (geo.size.height - vh) / 2))
+                }
+            }   // TikTok's buttons sit on the phone's screen edges
             .clipped()
         }
     }
@@ -122,8 +128,10 @@ struct TikTokViewOverlay: View {
     @ObservedObject var m: EditorModel
     let w: CGFloat
     let h: CGFloat
+    /// Height of the black bar under the video (full screen). The bottom buttons sit above it, like TikTok.
+    var bottomInset: CGFloat = 0
     var body: some View {
-        let cw = w / 100, ch = h / 100            // cqw, cqh
+        let cw = w / 100, ch = (h - bottomInset) / 100            // cqw, cqh (of the video area)
         let lib = Library.shared
         let handle = lib.settings.handle.replacingOccurrences(of: "@", with: "").isEmpty ? "ms.lia_love" : lib.settings.handle.replacingOccurrences(of: "@", with: "")
         let prod = lib.product(for: m.p)
@@ -185,7 +193,7 @@ struct TikTokViewOverlay: View {
             }
             .frame(width: 13 * cw)
             .frame(width: w, height: h, alignment: .bottomTrailing)
-            .padding(.trailing, 2.2 * cw).padding(.bottom, 3 * ch)
+            .padding(.trailing, 2.2 * cw).padding(.bottom, 3 * ch + bottomInset)
             .frame(width: w, height: h, alignment: .bottomTrailing)
             // bottom info: product, handle, caption, sound
             VStack(alignment: .leading, spacing: 1.4 * cw) {
@@ -208,7 +216,7 @@ struct TikTokViewOverlay: View {
                     Text("original sound - \(handle)").font(BTFonts.video(3.4 * cw)).lineLimit(1)
                 }
             }
-            .padding(.leading, 3.4 * cw).padding(.trailing, 20 * cw).padding(.bottom, 2.6 * ch)
+            .padding(.leading, 3.4 * cw).padding(.trailing, 20 * cw).padding(.bottom, 2.6 * ch + bottomInset)
             .frame(width: w, height: h, alignment: .bottomLeading)
         }
         .frame(width: w, height: h, alignment: .topLeading)
