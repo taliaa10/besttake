@@ -1241,7 +1241,7 @@ function draw() {
   const t = shownSrc();
   const seg = segAt(t);
   for (const o of P.overlays) {
-    if (t < o.start || t >= o.end) continue;
+    if (!ovOn(o, t)) continue;
     if (o.type === 'image') loadImg(o.src);
     const box = drawItem(ctx, o, W, H, o.type === 'sticker' && !Player.isPlaying() ? o.start + performance.now() / 1000 % 60 : t);
     if (box) drawn.push({ kind: 'ov', id: o.id, box });
@@ -1826,6 +1826,15 @@ function markSelected() {
   draw();
 }
 // finished-video time -> original source time
+/* Is overlay o on screen at recording time t? Overlays are stored in recording time; once clips are moved
+   around (dragged into a new order, duplicated), recording order ≠ timeline order, so go by where things sit
+   on the TIMELINE, the same place the timeline draws them. */
+function ovOn(o, t) {
+  if (!hasOrder()) return t >= o.start && t < o.end;
+  const T = outTime(t), a = outTime(o.start), b = outTime(o.end);
+  if (!(b > a)) return t >= o.start && t < o.end;
+  return T >= a - 1e-4 && T < b;
+}
 function srcTime(o) {
   let acc = 0, last = null;
   for (const s of orderedKept()) {
@@ -2149,6 +2158,24 @@ function editPoints() {
     .sort((a, b) => a - b);
 }
 function jumpEdit(dir) {
+  // clips moved into a new order: step through the TIMELINE's order (clip edges, text, effects, sounds), not the recording's
+  if (hasOrder()) {
+    const ks = orderedKept(), pts = [0];
+    let acc = 0;
+    for (const g of ks) { acc += (g.end - g.start) / spd(g); pts.push(+acc.toFixed(3)); }
+    const total = acc;
+    const mapIn = (x) => { const g = ks.find(k => x >= k.start - 0.002 && x <= k.end + 0.002); return g ? outTime(Math.min(x, g.end - 0.0005)) : null; };
+    for (const o of P.overlays || []) { const a = outTime(o.start), b = outTime(o.end); if (b > a) pts.push(+a.toFixed(3), +b.toFixed(3)); }
+    for (const e of P.effects || []) for (const x of [e.start, e.end, e.type === 'zoom' ? e.at : null]) { if (x == null) continue; const v = mapIn(x); if (v != null) pts.push(+v.toFixed(3)); }
+    for (const x of P.sounds || []) if (x.at != null) { const v = outTime(x.at); pts.push(+v.toFixed(3), +(v + (+x.dur || 0)).toFixed(3)); }
+    const list = [...new Set(pts.filter(x => x >= 0 && x <= total + 0.001))].sort((a, b) => a - b);
+    const T = outTime(video.currentTime);
+    const to = dir > 0 ? list.find(x => x > T + 0.02) : [...list].reverse().find(x => x < T - 0.02);
+    if (to == null) return;
+    if (Player.isPlaying()) Player.pause();
+    seek(srcTime(to >= total - 0.001 ? Math.max(0, total - 0.01) : to + 0.001));
+    return;
+  }
   const t = video.currentTime, pts = editPoints();
   const to = dir > 0 ? pts.find(x => x > t + 0.02) : [...pts].reverse().find(x => x < t - 0.02);
   if (to == null) return;
@@ -2637,7 +2664,7 @@ function loop() {
   if (P && Player.isPlaying()) { Player.tick(); updatePlayhead(); updateTime(); draw(); }
   else if (P && !document.hidden && $('#editor') && !$('#editor').classList.contains('hidden') && performance.now() - stkLast > 33) {
     const t = curSrc();
-    if ((P.overlays || []).some(o => o.type === 'sticker' && t >= o.start && t < o.end)) { stkLast = performance.now(); draw(); }
+    if ((P.overlays || []).some(o => o.type === 'sticker' && ovOn(o, t))) { stkLast = performance.now(); draw(); }
   }
   requestAnimationFrame(loop);
 }
@@ -3177,7 +3204,7 @@ async function renderExport(progress, opt = {}) {
   const showOv = (o) => !opt.bare || (opt.keepPics && o.type !== 'text');
   const nFrames = Math.max(1, Math.round(total * FPS));
   const drawRest = (k, t) => {
-    for (const o of P.overlays) if (showOv(o) && t >= o.start && t < o.end) drawItem(c2, o, OUT_W, OUT_H, o.type === 'sticker' ? o.start + stickerPhase(o, t, FPS).a : t);
+    for (const o of P.overlays) if (showOv(o) && ovOn(o, t)) drawItem(c2, o, OUT_W, OUT_H, o.type === 'sticker' ? o.start + stickerPhase(o, t, FPS).a : t);
     const cap = caps.find(cc => t >= cc.start && t < cc.end);
     if (cap) drawItem(c2, captionItem(cap), OUT_W, OUT_H);
     const frame = new VideoFrame(cv, { timestamp: Math.round(k * 1e6 / FPS), duration: Math.round(1e6 / FPS) });
