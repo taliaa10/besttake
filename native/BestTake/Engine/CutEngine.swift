@@ -321,7 +321,8 @@ enum CutEngine {
             spans = spans.filter { sp in sp.1 - sp.0 >= 0.25 || wsIdx.contains { let m = midOf[$0] ?? 0; return m >= sp.0 && m <= sp.1 } }
             var keep: [(Double, Double)] = []
             for (a, b) in spans.sorted(by: { $0.0 < $1.0 }) {
-                if let l = keep.last, a - l.1 < 0.1 { keep[keep.count - 1].1 = max(l.1, b) } else { keep.append((a, b)) }
+                let prev = wsIdx.map { spoken[$0] }.filter { $0.end <= a + 0.05 }.max { $0.end < $1.end }
+                if let l = keep.last, a - l.1 < 0.1 || naturalPause(a - l.1, after: prev) { keep[keep.count - 1].1 = max(l.1, b) } else { keep.append((a, b)) }
             }
             if keep.isEmpty { var c = g; c.keep = false; c.reason = "silence"; out.append(c); continue }
             var t = g.start
@@ -346,6 +347,15 @@ enum CutEngine {
         var s = g; s.id = UUID(); s.start = (a * 1000).rounded() / 1000; s.end = (b * 1000).rounded() / 1000; s.keep = keep; return s
     }
 
+    /// A short breath between words is part of how you talk, not dead air: cutting 0.1 s out of
+    /// "dirt, oil, sebum" makes a list sound choppy. Pauses under 0.25 s always stay, and after a
+    /// comma (a list, a clause) pauses up to 0.6 s stay.
+    static func naturalPause(_ gap: Double, after w: BTWord?) -> Bool {
+        if gap < 0.25 { return true }
+        guard let t = w?.w.trimmingCharacters(in: .whitespaces), let last = t.last else { return false }
+        return gap < 0.6 && [",", ";", ":"].contains(last)
+    }
+
     // MARK: build
 
     static func build(words raw: [BTWord], duration: Double, s: CutSettings, wave: [Float], voice: [UInt8], ai: [[Int]]? = nil) -> [BTSegment] {
@@ -363,7 +373,7 @@ enum CutEngine {
             let en = min(duration, w.end + min(pad, max(0, (nextStart - w.end) / 2)))
             let contiguous = lastKept == i - 1
             let gap = lastKept.map { w.start - words[$0].end }
-            if !iv.isEmpty && contiguous && (!s.removeSilence || (gap ?? 0) <= minSil) { iv[iv.count - 1].1 = max(iv[iv.count - 1].1, en) }
+            if !iv.isEmpty && contiguous && (!s.removeSilence || (gap ?? 0) <= minSil || naturalPause(gap ?? 0, after: lastKept.map { words[$0] })) { iv[iv.count - 1].1 = max(iv[iv.count - 1].1, en) }
             else { iv.append((st, en)) }
             lastKept = i
         }

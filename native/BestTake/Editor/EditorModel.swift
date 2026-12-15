@@ -369,6 +369,12 @@ final class EditorModel: ObservableObject {
         change { $0.words[index].w = text }
     }
 
+    /// Asks first: a re-cut starts again from the full video (your text, sounds and pictures stay; Undo brings your clips back).
+    func askRecut() {
+        guard !recutting else { return }
+        Modals.shared.ask = Modals.Ask(title: "Re-cut from the full video? The AI cuts it again from scratch, so your clip changes (cuts, restores, trims) are replaced. Your text, sounds and pictures stay, and Undo brings your clips back.", yes: "Re-cut") { [weak self] _ in self?.recut() }
+    }
+
     /// Re-runs the AI cut on this video. Your text, sounds and pictures stay.
     func recut() {
         guard !recutting else { return }

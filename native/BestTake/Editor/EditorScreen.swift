@@ -129,6 +129,11 @@ struct MacEditor: View {
                 .help("Blend the sound a little across each cut")
             Button("Report") { report() }.buttonStyle(.plain).font(BT.font(13)).foregroundStyle(BT.accent).underline()
                 .help("Something cut wrong? Save a report for Claude")
+            Button { m.askRecut() } label: {
+                Label(m.recutting ? "Re-cutting… \(Int(m.recutProgress * 100))%" : "Re-cut", systemImage: "arrow.clockwise")
+            }
+            .buttonStyle(BTButtonStyle(small: true)).disabled(m.recutting)
+            .help("Cut the video again from the full original (⇧R)")
             Spacer()
             BTIconButton(systemName: "arrow.uturn.backward", help: "Undo (Cmd+Z)") { m.undo() }.disabled(!m.canUndo)
             BTIconButton(systemName: "arrow.uturn.forward", help: "Redo (Shift+Cmd+Z)") { m.redo() }.disabled(!m.canRedo)
@@ -244,7 +249,7 @@ struct MacEditor: View {
                 Rectangle().fill(BT.border2).frame(width: 1, height: 18).padding(.horizontal, 4)
                 BTIconButton(systemName: "arrow.uturn.backward", help: "Undo (Cmd+Z)") { m.undo() }
                 BTIconButton(systemName: "arrow.uturn.forward", help: "Redo (Shift+Cmd+Z)") { m.redo() }
-                BTIconButton(systemName: "arrow.clockwise", help: "Re-run AI cut") { m.recut() }
+                BTIconButton(systemName: "arrow.clockwise", help: "Re-cut from the full video (⇧R)") { m.askRecut() }
                 BTIconButton(systemName: "keyboard", help: "Keyboard shortcuts (?)") { showKeys = true }
                 Spacer()
                 Text("Zoom").font(BT.font(12)).foregroundStyle(BT.muted)
@@ -310,7 +315,7 @@ struct MacEditor: View {
         case "=", "+": if shift { previewZoom = min(2, previewZoom + 0.25) } else { tlZoom = min(16, tlZoom * 1.5) }
         case "-", "_": if shift { previewZoom = max(0.5, previewZoom - 0.25) } else { tlZoom = max(1, tlZoom / 1.5) }
         case ")": previewZoom = 1
-        case "r" where shift: m.recut()
+        case "r" where shift: m.askRecut()
         case "?", "/": showKeys = true
         case "1", "2", "3", "4", "5", "6", "7", "8", "9":
             let list = Library.starterSounds
@@ -579,7 +584,7 @@ struct PhoneEditor: View {
                 tool("Quick", "bolt", on: sheet == .quick) { sheet = .quick }
                 tool("Frame", "rectangle.portrait", on: sheet == .frame) { sheet = .frame }
                 tool("Transcript", "text.alignleft", on: sheet == .transcript) { sheet = .transcript }
-                tool("Re-cut", "arrow.clockwise") { m.recut() }
+                tool("Re-cut", "arrow.clockwise") { m.askRecut() }
                 if m.p.kind == .textPost {
                     tool("Add clip", "plus.rectangle.on.rectangle") { picker = .add }
                     tool("Replace", "rectangle.2.swap") { picker = .replace }

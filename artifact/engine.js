@@ -313,7 +313,8 @@ const Engine = (() => {
       const good = spans.filter(([a, b]) => b - a >= 0.25 || ws.some(w => { const m = midOf.get(w); return m >= a && m <= b; }));
       spans.length = 0; spans.push(...good);
       for (const [a, b] of spans.sort((x, y) => x[0] - y[0])) {
-        if (keep.length && a - keep[keep.length - 1][1] < 0.1) keep[keep.length - 1][1] = Math.max(keep[keep.length - 1][1], b);
+        const prev = ws.filter(w => w.end <= a + 0.05).sort((x, y) => y.end - x.end)[0];
+        if (keep.length && (a - keep[keep.length - 1][1] < 0.1 || naturalPause(a - keep[keep.length - 1][1], prev))) keep[keep.length - 1][1] = Math.max(keep[keep.length - 1][1], b);
         else keep.push([a, b]);
       }
       if (!keep.length) { out.push({ ...g, keep: false, reason: 'silence' }); continue; }
@@ -338,6 +339,14 @@ const Engine = (() => {
     return merged;
   }
 
+  // A short breath between words is part of how you talk, not dead air: cutting 0.1 s out of
+  // "dirt, oil, sebum" makes a list sound choppy. Pauses under 0.25 s always stay, and after a
+  // comma (a list, a clause) pauses up to 0.6 s stay.
+  function naturalPause(gap, w) {
+    if (gap < 0.25) return true;
+    const t = w && String(w.w || '').trim();
+    return !!t && gap < 0.6 && /[,;:]$/.test(t);
+  }
   function build(words, duration, settings, picks, ai, wave, voice) {
     const s = { ...DEFAULTS, ...(settings || {}) };
     words = [...words].sort((a, b) => a.start - b.start);
@@ -353,7 +362,7 @@ const Engine = (() => {
       const en = Math.min(duration, w.end + Math.min(pad, Math.max(0, (nextStart - w.end) / 2)));
       const contiguous = lastKept === i - 1;
       const gap = lastKept !== null ? w.start - words[lastKept].end : null;
-      if (iv.length && contiguous && (!s.remove_silence || gap <= minSil)) iv[iv.length - 1][1] = Math.max(iv[iv.length - 1][1], en);
+      if (iv.length && contiguous && (!s.remove_silence || gap <= minSil || naturalPause(gap, words[lastKept]))) iv[iv.length - 1][1] = Math.max(iv[iv.length - 1][1], en);
       else iv.push([st, en]);
       lastKept = i;
     });

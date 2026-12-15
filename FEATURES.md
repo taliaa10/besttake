@@ -4,6 +4,7 @@
 ⬜ = not built yet · ✅ = done · — = not needed (web only)
 
 ## Feature log (newest first)
+- 2026-12-15 · Cut engine keeps natural pauses: under 0.25 s always, and up to 0.6 s after a comma (lists no longer get choppy 0.1 s cuts). Web + native. Native editor: labeled Re-cut button in the top bar (asks first; Undo brings clips back).
 - 2026-12-14 · Native Text posts library now matches the artifact: click a clip to add it to Build a post, + arms a step, hover plays clips silently, ▶ / Space opens the big preview (scrub, frame step, speeds, Add to step), star on each clip, × remove, product + Move to under each clip, Show all N (2 rows), rename/delete sections, Select mode with drag-a-box, Shift ranges and the floating bulk bar.
 - 2026-12-13: Artifact sync check: live artifact still at version 1797201143-aa28; all 26 files identical to `artifact/`, no new or changed features. Restored `artifact/.version` after the forced-resync test.
 - 2026-12-13: Native sync: phase 4. Uploader runs from the Mac app after Export all approved (Terminal, Test mode, drafted/failed chips, Run uploader), FirstTake inbox watcher on Mac, iPhone editor matched to mobile.js (control row, tool row, slide-up sheet), simulator build fixed (Cinematic only on device).
