@@ -300,7 +300,7 @@ enum CutEngine {
         }
         var out: [BTSegment] = []
         for g in segs {
-            if !g.keep { out.append(g); continue }
+            if !g.keep || g.reason == "unheard" { out.append(g); continue }
             let wsIdx = spoken.indices.filter { spoken[$0].mid >= g.start && spoken[$0].mid < g.end }
             var spans: [(Double, Double)] = []
             for (ia, ib) in joined {
@@ -378,6 +378,14 @@ enum CutEngine {
             lastKept = i
         }
         if !s.removeSilence && !iv.isEmpty { iv[0].0 = 0; iv[iv.count - 1].1 = duration }
+        // safety net: you're clearly talking but there are no words (speech-to-text missed it): never cut that as dead air
+        let unheard = AudioAnalysis.unheard(words, voice: voice, duration: duration)
+        if !unheard.isEmpty {
+            iv = (iv + unheard).sorted { $0.0 < $1.0 }
+            var m: [(Double, Double)] = []
+            for x in iv { if let l = m.last, x.0 <= l.1 { m[m.count - 1].1 = max(l.1, x.1) } else { m.append(x) } }
+            iv = m
+        }
         // why a stretch was cut (artifact: reason): retake › filler › silence
         func why(_ a: Double, _ b: Double) -> String {
             let inside = words.indices.filter { words[$0].mid >= a && words[$0].mid < b }.map { tags[$0] }
@@ -395,6 +403,8 @@ enum CutEngine {
         if duration - t > 0.04 { segs.append(BTSegment(start: t, end: duration, keep: false, reason: why(t, duration))) }
         else if !segs.isEmpty { segs[segs.count - 1].end = duration }
         if segs.isEmpty { segs.append(BTSegment(start: 0, end: duration, keep: false)) }
+        for i in segs.indices where segs[i].keep && unheard.contains(where: { $0.0 < segs[i].end && $0.1 > segs[i].start })
+            && !words.contains(where: { $0.mid >= segs[i].start && $0.mid < segs[i].end }) { segs[i].reason = "unheard" }
         return tighten(segs, wave: wave, words: words, s: s, voice: voice)
     }
 

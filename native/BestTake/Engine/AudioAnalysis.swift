@@ -49,6 +49,25 @@ enum AudioAnalysis {
     }
 
     /// Where your VOICE is: a voice has pitch, a box or a bump doesn't. 50 values/s, 1 = voiced.
+    /// Stretches where you're clearly talking (voicing, 50 per second) but the transcript has no words:
+    /// speech-to-text missed them. At least 1 s of voice, near-by bits joined.
+    static func unheard(_ words: [BTWord], voice: [UInt8], duration: Double) -> [(Double, Double)] {
+        let R = 50.0
+        guard voice.count > 50 else { return [] }
+        var covered = [Bool](repeating: false, count: voice.count)
+        for w in words {
+            let a = max(0, Int((w.start - 0.5) * R)), b = min(voice.count - 1, Int((w.end + 0.5) * R))
+            if a <= b { for i in a...b { covered[i] = true } }
+        }
+        var out: [(Double, Double, Int)] = []      // start, end, voiced frames
+        for i in voice.indices where voice[i] != 0 && !covered[i] {
+            let t = Double(i) / R
+            if let l = out.last, t - l.1 < 1.0 { out[out.count - 1].1 = t + 1 / R; out[out.count - 1].2 += 1 }
+            else { out.append((t, t + 1 / R, 1)) }
+        }
+        return out.filter { Double($0.2) / R >= 1.0 }.map { (max(0, $0.0 - 0.3), min(duration, $0.1 + 0.3)) }
+    }
+
     static func voicing(_ s16: [Float]) -> [UInt8] {
         let D = 4, n4 = s16.count / D
         guard n4 > 300 else { return [] }
@@ -100,19 +119,24 @@ enum Transcriber {
 
     /// Recognizes the file in ~50-second pieces (the recognizer is most reliable that way) and joins the words.
     static func words(_ url: URL, duration: Double, progress: @escaping (Double) -> Void) async throws -> [BTWord] {
+        try await words(url, from: 0, to: duration, progress: progress)
+    }
+
+    /// Just one stretch of the file (used to fill in words another recognizer missed).
+    static func words(_ url: URL, from: Double, to duration: Double, progress: @escaping (Double) -> Void = { _ in }) async throws -> [BTWord] {
         guard await authorize() else { throw Failure.notAllowed }
         guard let rec = SFSpeechRecognizer(locale: Locale(identifier: "en-US")), rec.isAvailable else { throw Failure.unavailable }
         let piece = 50.0
         var all: [BTWord] = []
-        var start = 0.0
-        while start < duration {
+        var start = from
+        while start < duration - 0.05 {
             let len = min(piece, duration - start)
             let clip = try await exportAudio(url, from: start, length: len)
             defer { try? FileManager.default.removeItem(at: clip) }
             let ws = try await recognize(clip, rec)
             all += ws.map { BTWord(w: $0.w, start: $0.start + start, end: $0.end + start) }
             start += piece
-            progress(min(1, start / max(duration, 0.1)))
+            progress(min(1, (start - from) / max(duration - from, 0.1)))
         }
         return all
     }
@@ -165,13 +189,21 @@ enum CutPipeline {
         let voice = AudioAnalysis.voicing(s16)
         progress(0.08)
         // Whisper on this device (best words + timings); Apple's recognizer if Whisper isn't ready or fails
-        let raw: [BTWord]
+        var raw: [BTWord]
         if let w = await WhisperTranscriber.shared.wordsIfReady(samples: s16, duration: p.sourceDuration), !w.isEmpty {
             raw = w
             progress(0.93)
         } else {
             raw = try await Transcriber.words(url, duration: p.sourceDuration) { f in progress(0.08 + 0.85 * f) }
         }
+        // speech-to-text sometimes skips a stretch (the end of a long video, a fast part): you're clearly
+        // talking there but there are no words, so it would be cut as dead air. Listen to those parts again.
+        for (a, b) in AudioAnalysis.unheard(raw, voice: voice, duration: p.sourceDuration) {
+            if let more = try? await Transcriber.words(url, from: a, to: b) {
+                raw += more.filter { w in !raw.contains { abs($0.start - w.start) < 0.05 } }
+            }
+        }
+        raw.sort { $0.start < $1.start }
         var words = CutEngine.prepare(raw, env: env)
         // AI (artifact: claudeFixWords + claudeEdit): Claude → Apple Intelligence → rules
         progress(0.94)

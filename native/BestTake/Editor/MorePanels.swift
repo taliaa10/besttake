@@ -26,7 +26,7 @@ struct TranscriptPanel: View {
     }
 
     private func reasonLabel(_ s: BTSegment) -> String {
-        if s.keep { return s.reason != nil && s.reason != "keep" ? "Restored" : "Keep" }
+        if s.keep { return s.reason == "unheard" ? "Keep · words not caught" : (s.reason != nil && s.reason != "keep" ? "Restored" : "Keep") }
         return ["retake": "Retake", "filler": "Filler", "silence": "Dead air", "manual": "Cut by you"][s.reason ?? ""] ?? "Cut"
     }
 
