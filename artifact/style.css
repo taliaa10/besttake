@@ -944,7 +944,9 @@ table.qi td{color:#ededf2;font-variant-numeric:tabular-nums}
 #fastTip.on{opacity:1}
 
 /* home: set product for many videos; drag-select box */
-.pselbar .pselprod{height:30px;border-radius:8px;background:#25252b;border:1px solid #3a3a45;color:#ECECF1;padding:0 8px;font:inherit;font-size:12.5px;max-width:240px}
-.pselbar .pselprod:disabled{opacity:.45}
+.pselbar .pselprod{display:block;width:260px}
+.pselbar .prpick{min-height:30px;padding:4px 10px;font-size:12.5px}
+.pselbar .prpick:disabled{opacity:.45;cursor:default}
+.prpick-wrap.up .prpop{top:auto;bottom:calc(100% + 6px);width:380px;left:auto;right:0}
 .pmarq{position:fixed;z-index:70;border:1px solid var(--accent);background:rgba(255,111,150,.10);border-radius:6px;pointer-events:none}
 body.noselect{user-select:none;-webkit-user-select:none}

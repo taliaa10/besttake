@@ -36,9 +36,11 @@ struct VideoSelectBar: View {
             .buttonStyle(BTButtonStyle(small: true))
         }
         let actions = Group {
-            BTSelect(options: [("", "Set product…"), ("__none", "No product")] + library.settings.products.map { ($0.key, $0.name) },
-                     selection: Binding(get: { "" }, set: { setProduct($0) }), height: 30)
-                .frame(width: isPhone ? nil : 230).disabled(n == 0).opacity(n == 0 ? 0.45 : 1)
+            // the same searchable picker as Post details: search by name or product ID, paste a TikTok Shop link, recent & most used first
+            ProductPicker(selected: nil, placeholder: "Set product…", noneOption: "No product",
+                          pick: { setProduct($0.isEmpty ? "__none" : $0) },
+                          addNew: { Modals.shared.showProducts(adding: true) })
+                .frame(width: isPhone ? nil : 260).disabled(n == 0).opacity(n == 0 ? 0.45 : 1)
             Button("Delete") { confirmDelete = true }.buttonStyle(BTButtonStyle(kind: .danger, small: true)).disabled(n == 0)
             Button("Done") { vs.done() }.buttonStyle(BTButtonStyle(kind: .primary, small: true))
         }
@@ -72,6 +74,7 @@ struct VideoSelectBar: View {
             q.review.productKey = key
             library.save(q); n += 1
         }
+        if let key { library.noteProductUse(key) }
         let name = key.flatMap { k in library.settings.products.first { $0.key == k }?.name }
         Toast.shared.show("\(n) video\(n == 1 ? "" : "s") now \(name.map { "on " + $0 } ?? "with no product")")
     }

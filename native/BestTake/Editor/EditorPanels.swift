@@ -157,6 +157,8 @@ struct ProductPicker: View {
     @EnvironmentObject var library: Library
     let selected: String?
     var warn = false
+    var placeholder: String? = nil     // e.g. "Set product…" on the select-videos bar
+    var noneOption: String? = nil      // adds a "No product" row (picks "")
     let pick: (String) -> Void
     let addNew: () -> Void
     @State private var open = false
@@ -166,7 +168,7 @@ struct ProductPicker: View {
         let pr = library.settings.products.first { $0.key == selected }
         Button { open.toggle() } label: {
             HStack(spacing: 8) {
-                Text(pr?.name ?? (library.settings.products.isEmpty ? "No products yet" : "Pick a product…"))
+                Text(pr?.name ?? placeholder ?? (library.settings.products.isEmpty ? "No products yet" : "Pick a product…"))
                     .foregroundStyle(pr == nil ? BT.muted : BT.text).lineLimit(1)
                 Spacer(minLength: 4)
                 if let pr { Text(pr.brand).font(BT.font(11)).foregroundStyle(BT.text.opacity(0.6)).lineLimit(1) }
@@ -196,6 +198,14 @@ struct ProductPicker: View {
             TextField("Search, or paste a TikTok Shop link…", text: $q).btField()
             ScrollView {
                 VStack(alignment: .leading, spacing: 0) {
+                    if let none = noneOption, words.isEmpty {
+                        Button { pick(""); open = false } label: {
+                            Text(none).font(BT.font(isPhone ? 15 : 13)).foregroundStyle(BT.muted)
+                                .padding(.horizontal, 8).padding(.vertical, isPhone ? 11 : 6)
+                                .frame(maxWidth: .infinity, alignment: .leading).contentShape(Rectangle())
+                        }
+                        .buttonStyle(.plain)
+                    }
                     if !top.isEmpty { head("Recent & most used"); ForEach(top) { row($0, sub: $0.brand) } }
                     ForEach(Array(rest.enumerated()), id: \.element.key) { _, p in
                         if words.isEmpty && p.brand != brandBefore(p, in: rest) { head(p.brand) }

@@ -673,7 +673,7 @@ function pselBar() {
   let bar = $('#pselBar');
   if (!bar) {
     bar = document.createElement('div'); bar.id = 'pselBar'; bar.className = 'pselbar hidden'; bar.setAttribute('role', 'toolbar'); bar.setAttribute('aria-label', 'Selected videos');
-    bar.innerHTML = '<span class="pselN" aria-live="polite"></span><button class="btn sm" id="pselAll">Select all</button><select id="pselProd" class="pselprod" aria-label="Set the product for the selected videos"></select><button class="btn sm danger" id="pselDel">Delete</button><button class="btn sm" id="pselX">Done</button>';
+    bar.innerHTML = '<span class="pselN" aria-live="polite"></span><button class="btn sm" id="pselAll">Select all</button><span id="pselProdBox" class="pselprod"></span><button class="btn sm danger" id="pselDel">Delete</button><button class="btn sm" id="pselX">Done</button>';
     document.body.append(bar);
     bar.querySelector('#pselX').onclick = () => { pselMode = false; psel.clear(); refreshProjects(); };
     bar.querySelector('#pselAll').onclick = () => {
@@ -681,11 +681,11 @@ function pselBar() {
       if (all.every(id => psel.has(id))) psel.clear(); else all.forEach(id => psel.add(id));
       refreshProjects();
     };
-    // change the product (TikTok Shop showcase item) on every selected video at once
-    bar.querySelector('#pselProd').onchange = async (e) => {
-      const v = e.target.value; e.target.value = '';
-      if (v === '') return;
-      const ids = [...psel].filter(id => projects.has(id)); if (!ids.length) return;
+    // change the product (TikTok Shop showcase item) on every selected video at once:
+    // the same searchable picker as Post details (search, product ID or TikTok Shop link, recent & most used)
+    const pk = productPicker({ value: () => '', placeholder: 'Set product…', noneOption: 'No product', onPick: async (v) => {
+      if (!v) return;
+      const ids = [...psel].filter(id => projects.has(id)); if (!ids.length) { toast('Select some videos first'); return; }
       const key = v === '__none' ? null : v;
       for (const id of ids) {
         const p = projects.get(id); p.review = p.review || {};
@@ -696,7 +696,10 @@ function pselBar() {
       const pr = key && ((settingsCache && settingsCache.products) || []).find(x => x.key === key);
       refreshProjects();
       toast(`${ids.length} video${ids.length > 1 ? 's' : ''} now ${key ? 'on ' + (pr ? pr.name : 'that product') : 'with no product'}`, 3500);
-    };
+    } });
+    pk.el.classList.add('up');
+    bar.querySelector('#pselProdBox').append(pk.el);
+    bar._pk = pk;
     bar.querySelector('#pselDel').onclick = async () => {
       const ids = [...psel].filter(id => projects.has(id)); if (!ids.length) return;
       if (!(await ask(`Delete ${ids.length} video${ids.length > 1 ? 's' : ''}? ${ids.length > 1 ? 'They’re' : 'It’s'} removed from BestTake (your original files and anything already exported aren't touched).`, 'Delete'))) return;
@@ -709,9 +712,7 @@ function pselBar() {
   bar.classList.toggle('hidden', !pselMode);
   bar.querySelector('.pselN').textContent = psel.size ? `${psel.size} selected` : 'Click videos to select them';
   bar.querySelector('#pselDel').disabled = !psel.size;
-  { const ps = bar.querySelector('#pselProd'), prods = (settingsCache && settingsCache.products) || [];
-    ps.innerHTML = '<option value="">Set product…</option><option value="__none">No product</option>' + prods.map(x => `<option value="${String(x.key).replace(/"/g, '&quot;')}">${String(x.name).replace(/[&<>]/g, c => ({ '&': '&amp;', '<': '&lt;', '>': '&gt;' }[c]))}</option>`).join('');
-    ps.disabled = !psel.size; }
+  if (bar._pk) { bar._pk.button.disabled = !psel.size; if (!psel.size) bar._pk.close(); }
   const all = [...projects.values()].filter(p => !p.demo && !(p.review && p.review.archived));
   bar.querySelector('#pselAll').textContent = all.length && all.every(p => psel.has(p.id)) ? 'Clear all' : 'Select all';
 }
@@ -3504,53 +3505,28 @@ Reply with only JSON: {"caption":"..."}`;
   return c.slice(0, 2000);
 }
 
-/* ---------- post details form (cards, editor panel, approve popup) ---------- */
-const quickOpen = new Set();
-function detailsForm(p, opts = {}) {
+/* The searchable product picker (search by name, brand or product ID, paste a TikTok Shop link, recent & most used
+   on top). Shared by Post details and the home screen's "Set product" for many videos, so both work the same.
+   o: { value: () => key, onPick: (key) => void, placeholder, noneOption: 'No product' label to offer a "none" row, onAdded } */
+function productPicker(o) {
   const S = settingsCache || SETTINGS_DEFAULT;
-  p.review = p.review || {};
-  const r = p.review;
   const mk = (tag, cls, text) => { const e = document.createElement(tag); if (cls) e.className = cls; if (text != null) e.textContent = text; return e; };
-  const wrap = mk('div', 'dform' + (opts.compact ? ' compact' : ''));
-  wrap.onclick = (e) => e.stopPropagation();
-  wrap.onkeydown = (e) => e.stopPropagation();
-  const uidf = 'f' + uid();
-  const field = (label, forId) => { const f = mk('div', 'field'); const l = mk('label', 'eyebrow', label); l.htmlFor = forId; f.append(l); return f; };
-  // amber "not filled in" line under a field (warnings only, nothing is blocked)
-  const warnOf = (f) => { const w = mk('div', 'fwarn hidden'); f.append(w); return (msg) => { w.textContent = msg ? '⚠ ' + msg : ''; w.classList.toggle('hidden', !msg); f.classList.toggle('has-warn', !!msg); }; };
-  let saveT = 0;
-  // also refresh the TikTok view on the player right away (button name, caption, product)
-  const save = () => { if (p === P && typeof TTV !== 'undefined') TTV.update(); clearTimeout(saveT); saveT = setTimeout(async () => { await Store.putProject(p); opts.onChange && opts.onChange(); }, 300); };
-
-  // product
-  const fP = field('PRODUCT', uidf + 'p');
-  const sel = mk('select'); sel.id = uidf + 'p';
-  const info = mk('div', 'muted small');
-  const fillProducts = () => {
-    sel.innerHTML = '';
-    const o0 = mk('option', null, S.products.length ? 'Pick a product…' : 'No products yet'); o0.value = ''; sel.append(o0);
-    for (const pr of S.products) { const o = mk('option', null, `${pr.name} (${pr.brand})`); o.value = pr.key; sel.append(o); }
-    const on = mk('option', null, '+ Add a new product…'); on.value = '__new'; sel.append(on);
-    sel.value = r.productKey && S.products.some(x => x.key === r.productKey) ? r.productKey : '';
-  };
-  const showInfo = () => { const pr = productOf(p, S.products); info.textContent = pr ? `ID ${pr.id || 'missing'}${pr.shop ? ' · ' + pr.shop : ''} · exports to ${pr.brand}/Approved` : ''; };
-  fillProducts(); showInfo();
-  // searchable picker on top of the select (the select stays the source of truth)
-  sel.classList.add('prsel-hidden'); sel.tabIndex = -1;
-  const pbtn = mk('button', 'prpick'); pbtn.type = 'button'; pbtn.id = uidf + 'pb';
+  const cur = () => (o.value ? o.value() : '') || '';
+  const pbtn = mk('button', 'prpick'); pbtn.type = 'button'; pbtn.id = 'pp' + uid();
   const pop = mk('div', 'prpop hidden');
   const pq = mk('input', 'prpop-q'); pq.placeholder = 'Search, or paste a TikTok Shop link…'; pq.type = 'search';
   const plist = mk('div', 'prpop-list');
   pop.append(pq, plist);
   const labelPick = () => {
-    const pr = S.products.find(x => x.key === sel.value);
+    const pr = S.products.find(x => x.key === cur());
     pbtn.textContent = '';
     if (pr) { pbtn.append(mk('span', 'prpick-n', pr.name), mk('span', 'prpick-b', pr.brand)); }
-    else pbtn.append(mk('span', 'prpick-n muted', S.products.length ? 'Pick a product…' : 'No products yet'));
+    else pbtn.append(mk('span', 'prpick-n muted', o.placeholder || (S.products.length ? 'Pick a product…' : 'No products yet')));
     pbtn.append(mk('span', 'prpick-c', '▾'));
   };
   const choose = (v) => {
-    sel.value = v; closePop(); labelPick(); sel.dispatchEvent(new Event('change'));
+    closePop(); o.onPick(v); labelPick();
+    if (!v || v === '__none') return;
     const u = S.productUse = S.productUse || {}; const e = u[v] = u[v] || { n: 0, last: 0 }; e.n++; e.last = Date.now();
     saveSettings();
   };
@@ -3560,27 +3536,27 @@ function detailsForm(p, opts = {}) {
   const vidUse = () => { if (fromVids) return fromVids; fromVids = {}; try { for (const v of projects.values()) { const k = v.review && v.review.productKey; if (!k || v.demo) continue; const e = fromVids[k] = fromVids[k] || { n: 0, last: 0 }; e.n++; e.last = Math.max(e.last, v.created || 0); } } catch (er) {} return fromVids; };
   const useScore = (pr) => { const a = (S.productUse || {})[pr.key], b = vidUse()[pr.key]; if (!a && !b) return 0; const e = { n: (a ? a.n : 0) + (b ? b.n : 0), last: Math.max(a ? a.last : 0, b ? b.last : 0) }; const days = (Date.now() - e.last) / 864e5; return e.n * Math.pow(0.5, days / 14) + (days < 1 ? 3 : days < 3 ? 1 : 0); };
   let hi = 0, shown = [];
-  const drawList = () => {
+  let drawList = () => {
     if (typeof Showcase !== 'undefined' && Showcase.isLink(pq.value)) { drawLink(); return; }
     const q = pq.value.trim().toLowerCase().split(/\s+/).filter(Boolean);
-    const all = S.products.slice().sort((a, b) => (a.key === sel.value ? -1 : b.key === sel.value ? 1 : 0) || (a.showcase?.gone ? 1 : 0) - (b.showcase?.gone ? 1 : 0) || (a.brand || '').localeCompare(b.brand || '') || a.name.localeCompare(b.name));
+    const all = S.products.slice().sort((a, b) => (a.key === cur() ? -1 : b.key === cur() ? 1 : 0) || (a.showcase?.gone ? 1 : 0) - (b.showcase?.gone ? 1 : 0) || (a.brand || '').localeCompare(b.brand || '') || a.name.localeCompare(b.name));
     shown = all.filter(pr => { const hay = `${pr.name} ${pr.brand} ${pr.showcase?.title || ''} ${pr.tags || ''}`.toLowerCase(); return q.every(w => hay.includes(w) || (w.length >= 4 && /^\d+$/.test(w) && String(pr.id || '').includes(w))); }).slice(0, 80);
     plist.innerHTML = ''; hi = Math.min(hi, Math.max(0, shown.length - 1));
     let lastB = null;
     if (q.length) shown.sort((a, b) => useScore(b) - useScore(a));
     else {
       const top = S.products.filter(pr => useScore(pr) > 0.05 && !pr.showcase?.gone).sort((a, b) => useScore(b) - useScore(a)).slice(0, 6);
-      const rest = all.filter(pr => !top.includes(pr) && pr.key !== sel.value);
-      const cur = S.products.find(x => x.key === sel.value);
-      shown = [...(cur && !top.includes(cur) ? [cur] : []), ...top, ...rest].slice(0, 120);
-      shown._top = (cur && !top.includes(cur) ? 1 : 0) + top.length;
+      const rest = all.filter(pr => !top.includes(pr) && pr.key !== cur());
+      const curP = S.products.find(x => x.key === cur());
+      shown = [...(curP && !top.includes(curP) ? [curP] : []), ...top, ...rest].slice(0, 120);
+      shown._top = (curP && !top.includes(curP) ? 1 : 0) + top.length;
     }
     shown.forEach((pr, i) => {
       if (!q.length) {
         if (i === 0 && shown._top) { plist.append(mk('div', 'prpop-h', 'Recent & most used')); lastB = '\u0000'; }
         else if (i >= (shown._top || 0) && pr.brand !== lastB) { plist.append(mk('div', 'prpop-h', pr.brand)); lastB = pr.brand; }
       }
-      const it = mk('button', 'prpop-it' + (i === hi ? ' hi' : '') + (pr.key === sel.value ? ' on' : '')); it.type = 'button';
+      const it = mk('button', 'prpop-it' + (i === hi ? ' hi' : '') + (pr.key === cur() ? ' on' : '')); it.type = 'button';
       const sc = pr.showcase || {};
       const body = mk('div', 'prpop-body');
       const top = mk('div', 'prpop-n', pr.name);
@@ -3618,7 +3594,7 @@ function detailsForm(p, opts = {}) {
       it.disabled = true; body.firstChild.textContent = 'Reading the link…';
       try {
         const { pr, added } = await Showcase.addFromLink(raw);
-        fillProducts(); choose(pr.key); toast(added ? `Added ${pr.name} (${pr.brand}). Fix its name or brand in Products & settings if needed.` : `Picked ${pr.name}`, 5000);
+        if (o.onAdded) o.onAdded(); choose(pr.key); toast(added ? `Added ${pr.name} (${pr.brand}). Fix its name or brand in Products & settings if needed.` : `Picked ${pr.name}`, 5000);
       } catch (e) { it.disabled = false; body.firstChild.textContent = 'Use the product in this link'; body.lastChild.textContent = e.message || String(e); body.lastChild.style.whiteSpace = 'normal'; }
     };
     it.onmousedown = (e) => e.preventDefault(); it.onclick = go;
@@ -3638,7 +3614,51 @@ function detailsForm(p, opts = {}) {
     else if (e.key === 'Escape') { e.preventDefault(); closePop(); pbtn.focus(); }
   };
   labelPick();
-  const pwrap = mk('div', 'prpick-wrap'); pwrap.append(pbtn, pop, sel);
+  if (o.noneOption) {   // a "no product" row at the top of the list
+    const base = drawList;
+    drawList = function () { base(); if (pq.value.trim() || (typeof Showcase !== 'undefined' && Showcase.isLink(pq.value))) return; const nb = mk('button', 'prpop-it'); nb.type = 'button'; nb.append(mk('div', 'prpop-n muted', o.noneOption)); nb.onmousedown = (e) => e.preventDefault(); nb.onclick = () => choose('__none'); plist.prepend(nb); };
+  }
+  const pwrap = mk('div', 'prpick-wrap'); pwrap.append(pbtn, pop);
+  return { el: pwrap, button: pbtn, refresh: labelPick, open: openPop, close: closePop };
+}
+
+/* ---------- post details form (cards, editor panel, approve popup) ---------- */
+const quickOpen = new Set();
+function detailsForm(p, opts = {}) {
+  const S = settingsCache || SETTINGS_DEFAULT;
+  p.review = p.review || {};
+  const r = p.review;
+  const mk = (tag, cls, text) => { const e = document.createElement(tag); if (cls) e.className = cls; if (text != null) e.textContent = text; return e; };
+  const wrap = mk('div', 'dform' + (opts.compact ? ' compact' : ''));
+  wrap.onclick = (e) => e.stopPropagation();
+  wrap.onkeydown = (e) => e.stopPropagation();
+  const uidf = 'f' + uid();
+  const field = (label, forId) => { const f = mk('div', 'field'); const l = mk('label', 'eyebrow', label); l.htmlFor = forId; f.append(l); return f; };
+  // amber "not filled in" line under a field (warnings only, nothing is blocked)
+  const warnOf = (f) => { const w = mk('div', 'fwarn hidden'); f.append(w); return (msg) => { w.textContent = msg ? '⚠ ' + msg : ''; w.classList.toggle('hidden', !msg); f.classList.toggle('has-warn', !!msg); }; };
+  let saveT = 0;
+  // also refresh the TikTok view on the player right away (button name, caption, product)
+  const save = () => { if (p === P && typeof TTV !== 'undefined') TTV.update(); clearTimeout(saveT); saveT = setTimeout(async () => { await Store.putProject(p); opts.onChange && opts.onChange(); }, 300); };
+
+  // product
+  const fP = field('PRODUCT', uidf + 'p');
+  const sel = mk('select'); sel.id = uidf + 'p';
+  const info = mk('div', 'muted small');
+  const fillProducts = () => {
+    sel.innerHTML = '';
+    const o0 = mk('option', null, S.products.length ? 'Pick a product…' : 'No products yet'); o0.value = ''; sel.append(o0);
+    for (const pr of S.products) { const o = mk('option', null, `${pr.name} (${pr.brand})`); o.value = pr.key; sel.append(o); }
+    const on = mk('option', null, '+ Add a new product…'); on.value = '__new'; sel.append(on);
+    sel.value = r.productKey && S.products.some(x => x.key === r.productKey) ? r.productKey : '';
+  };
+  const showInfo = () => { const pr = productOf(p, S.products); info.textContent = pr ? `ID ${pr.id || 'missing'}${pr.shop ? ' · ' + pr.shop : ''} · exports to ${pr.brand}/Approved` : ''; };
+  fillProducts(); showInfo();
+  // searchable picker on top of the select (the select stays the source of truth)
+  sel.classList.add('prsel-hidden'); sel.tabIndex = -1;
+  const picker = productPicker({ value: () => sel.value, onPick: (v) => { sel.value = v; sel.dispatchEvent(new Event('change')); }, onAdded: () => fillProducts() });
+  const pbtn = picker.button, labelPick = picker.refresh;
+  labelPick();
+  const pwrap = picker.el; pwrap.append(sel);
   fP.querySelector('label').htmlFor = pbtn.id;
   fP.append(pwrap, info);
   const wP = warnOf(fP); const chkP = () => wP(productOf(p, S.products) ? '' : 'No product picked');
