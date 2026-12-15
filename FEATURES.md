@@ -4,6 +4,7 @@
 ⬜ = not built yet · ✅ = done · — = not needed (web only)
 
 ## Feature log (newest first)
+- 2026-12-15 · Artifact fix: after moving clips, text/stickers show (and export) where the timeline shows them; ↑/↓ step through the timeline's order. Native already works this way (overlays are in timeline time).
 - 2026-12-15 · Duplicate selected (⌘D + toolbar button): text, stickers, pictures and sounds copy right after the original; a text-post clip is stitched in twice with its edits (web). Native: also clips in any video (copy inserted after, later overlays shift). ✅ Mac / ✅ iPhone (code; iPhone build pending)
 - 2026-12-15 · Artifact: fast hover tooltips (0.2 s instead of the browser's 1–2 s). Mac app: tooltip delay 0.25 s. ✅ Mac / — iPhone (no hover)
 - 2026-12-15 · Artifact: Save to my clips. Select clips on the timeline (or the whole video), and it renders them with your edits (speed, quick actions, flip, cuts, mute) and no text into one new library clip; optional keep stickers/pictures and added sounds. Toolbar bookmark button, ⇧S. ✅ Mac / ✅ iPhone (code; iPhone build pending). Native saves without stickers/sounds.
