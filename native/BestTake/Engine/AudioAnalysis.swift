@@ -166,7 +166,7 @@ enum CutPipeline {
         progress(0.08)
         // Whisper on this device (best words + timings); Apple's recognizer if Whisper isn't ready or fails
         let raw: [BTWord]
-        if let w = try? await WhisperTranscriber.shared.words(samples: s16), !w.isEmpty {
+        if let w = await WhisperTranscriber.shared.wordsIfReady(samples: s16, duration: p.sourceDuration), !w.isEmpty {
             raw = w
             progress(0.93)
         } else {

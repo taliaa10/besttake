@@ -10,10 +10,25 @@ actor WhisperTranscriber {
     private var pipe: WhisperKit?
     private var loading: Task<WhisperKit, Error>?
 
-    /// Most accurate model this device handles well: large-v3 turbo if supported, else WhisperKit's pick.
+    /// Mac: large-v3 turbo (most accurate). iPhone: WhisperKit's pick for this phone: the large model
+    /// takes many minutes to download and get ready on a phone, and drains the battery doing it.
     static var modelName: String {
         let s = WhisperKit.recommendedModels()
+        #if os(macOS)
         return s.supported.first { $0.contains("large-v3") && $0.contains("turbo") && !s.disabled.contains($0) } ?? s.default
+        #else
+        return s.default
+        #endif
+    }
+
+    /// True once the model is downloaded and loaded.
+    var isReady: Bool { pipe != nil }
+
+    /// Start getting the model ready in the background (download once, then load). Cuts never wait for this:
+    /// until it's ready they use Apple's recognizer.
+    func warmUp() {
+        guard pipe == nil, loading == nil else { return }
+        Task { _ = try? await self.load() }
     }
 
     private static var modelsDir: URL {
@@ -44,9 +59,27 @@ actor WhisperTranscriber {
     }
 
     /// Words with start/end times, from 16 kHz mono samples (AudioAnalysis.samples16k).
+    /// Returns nil when the model isn't ready yet (it starts getting ready), or when Whisper is too slow:
+    /// the cut then uses Apple's recognizer instead of sitting stuck.
+    func wordsIfReady(samples: [Float], duration: Double) async -> [BTWord]? {
+        guard let p = pipe else { warmUp(); return nil }
+        let limit = max(45, duration * 1.5)
+        nonisolated(unsafe) let pp = p
+        return await withCheckedContinuation { (c: CheckedContinuation<[BTWord]?, Never>) in
+            let once = ResumeOnce(c)
+            let t = Task { once.resume(try? await Self.transcribe(pp, samples)) }
+            Task { try? await Task.sleep(for: .seconds(limit)); t.cancel(); once.resume(nil) }   // too slow: use Apple's
+        }
+    }
+
     func words(samples: [Float]) async throws -> [BTWord] {
         guard !samples.isEmpty else { return [] }
         let p = try await load()
+        return try await Self.transcribe(p, samples)
+    }
+
+    private static func transcribe(_ p: WhisperKit, _ samples: [Float]) async throws -> [BTWord] {
+        guard !samples.isEmpty else { return [] }
         let opts = DecodingOptions(verbose: false, task: .transcribe, language: "en", temperature: 0,
                                    skipSpecialTokens: true, wordTimestamps: true, chunkingStrategy: .vad)
         let results = try await p.transcribe(audioArray: samples, decodeOptions: opts)
@@ -63,5 +96,16 @@ actor WhisperTranscriber {
             }
         }
         return out.sorted { $0.start < $1.start }
+    }
+}
+
+/// Resumes a continuation only once (whichever finishes first: Whisper or the time limit).
+private final class ResumeOnce: @unchecked Sendable {
+    private var c: CheckedContinuation<[BTWord]?, Never>?
+    private let lock = NSLock()
+    init(_ c: CheckedContinuation<[BTWord]?, Never>) { self.c = c }
+    func resume(_ v: [BTWord]?) {
+        lock.lock(); let k = c; c = nil; lock.unlock()
+        k?.resume(returning: v)
     }
 }
