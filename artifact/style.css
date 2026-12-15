@@ -942,3 +942,9 @@ table.qi td{color:#ededf2;font-variant-numeric:tabular-nums}
 /* fast hover tips */
 #fastTip{position:fixed;left:0;top:0;z-index:10000;pointer-events:none;background:#24242B;color:#ECECF1;border:1px solid #34343F;border-radius:6px;padding:5px 8px;font-size:12px;line-height:1.35;max-width:280px;box-shadow:0 4px 14px rgba(0,0,0,.35);opacity:0;transition:opacity .08s}
 #fastTip.on{opacity:1}
+
+/* home: set product for many videos; drag-select box */
+.pselbar .pselprod{height:30px;border-radius:8px;background:#25252b;border:1px solid #3a3a45;color:#ECECF1;padding:0 8px;font:inherit;font-size:12.5px;max-width:240px}
+.pselbar .pselprod:disabled{opacity:.45}
+.pmarq{position:fixed;z-index:70;border:1px solid var(--accent);background:rgba(255,111,150,.10);border-radius:6px;pointer-events:none}
+body.noselect{user-select:none;-webkit-user-select:none}

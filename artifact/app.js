@@ -673,13 +673,29 @@ function pselBar() {
   let bar = $('#pselBar');
   if (!bar) {
     bar = document.createElement('div'); bar.id = 'pselBar'; bar.className = 'pselbar hidden'; bar.setAttribute('role', 'toolbar'); bar.setAttribute('aria-label', 'Selected videos');
-    bar.innerHTML = '<span class="pselN" aria-live="polite"></span><button class="btn sm" id="pselAll">Select all</button><button class="btn sm danger" id="pselDel">Delete</button><button class="btn sm" id="pselX">Done</button>';
+    bar.innerHTML = '<span class="pselN" aria-live="polite"></span><button class="btn sm" id="pselAll">Select all</button><select id="pselProd" class="pselprod" aria-label="Set the product for the selected videos"></select><button class="btn sm danger" id="pselDel">Delete</button><button class="btn sm" id="pselX">Done</button>';
     document.body.append(bar);
     bar.querySelector('#pselX').onclick = () => { pselMode = false; psel.clear(); refreshProjects(); };
     bar.querySelector('#pselAll').onclick = () => {
       const all = [...projects.values()].filter(p => !p.demo && !(p.review && p.review.archived)).map(p => p.id);
       if (all.every(id => psel.has(id))) psel.clear(); else all.forEach(id => psel.add(id));
       refreshProjects();
+    };
+    // change the product (TikTok Shop showcase item) on every selected video at once
+    bar.querySelector('#pselProd').onchange = async (e) => {
+      const v = e.target.value; e.target.value = '';
+      if (v === '') return;
+      const ids = [...psel].filter(id => projects.has(id)); if (!ids.length) return;
+      const key = v === '__none' ? null : v;
+      for (const id of ids) {
+        const p = projects.get(id); p.review = p.review || {};
+        p.review.productKey = key;
+        if (!p.review.linkPicked) p.review.linkName = '';
+        await Store.putProject(p);
+      }
+      const pr = key && ((settingsCache && settingsCache.products) || []).find(x => x.key === key);
+      refreshProjects();
+      toast(`${ids.length} video${ids.length > 1 ? 's' : ''} now ${key ? 'on ' + (pr ? pr.name : 'that product') : 'with no product'}`, 3500);
     };
     bar.querySelector('#pselDel').onclick = async () => {
       const ids = [...psel].filter(id => projects.has(id)); if (!ids.length) return;
@@ -693,9 +709,41 @@ function pselBar() {
   bar.classList.toggle('hidden', !pselMode);
   bar.querySelector('.pselN').textContent = psel.size ? `${psel.size} selected` : 'Click videos to select them';
   bar.querySelector('#pselDel').disabled = !psel.size;
+  { const ps = bar.querySelector('#pselProd'), prods = (settingsCache && settingsCache.products) || [];
+    ps.innerHTML = '<option value="">Set product…</option><option value="__none">No product</option>' + prods.map(x => `<option value="${String(x.key).replace(/"/g, '&quot;')}">${String(x.name).replace(/[&<>]/g, c => ({ '&': '&amp;', '<': '&lt;', '>': '&gt;' }[c]))}</option>`).join('');
+    ps.disabled = !psel.size; }
   const all = [...projects.values()].filter(p => !p.demo && !(p.review && p.review.archived));
   bar.querySelector('#pselAll').textContent = all.length && all.every(p => psel.has(p.id)) ? 'Clear all' : 'Select all';
 }
+/* drag a box over videos on the home screen to select them (press on an empty spot, then drag) */
+(function () {
+  let m = null;
+  document.addEventListener('pointerdown', (e) => {
+    const box = $('#pipeline');
+    if (e.button !== 0 || !box || $('#home').classList.contains('hidden') || !box.contains(e.target)) return;
+    if (e.target.closest('.vcard, button, a, input, select, textarea, label, summary, [contenteditable=true]')) return;
+    m = { x: e.clientX, y: e.clientY, base: (pselMode || e.shiftKey || e.metaKey) ? new Set(psel) : new Set(), el: null };
+  });
+  document.addEventListener('pointermove', (e) => {
+    if (!m) return;
+    if (!m.el) {
+      if (Math.hypot(e.clientX - m.x, e.clientY - m.y) < 6) return;
+      m.el = document.createElement('div'); m.el.className = 'pmarq'; document.body.appendChild(m.el);
+      document.body.classList.add('noselect');
+    }
+    const x1 = Math.min(m.x, e.clientX), y1 = Math.min(m.y, e.clientY), x2 = Math.max(m.x, e.clientX), y2 = Math.max(m.y, e.clientY);
+    Object.assign(m.el.style, { left: x1 + 'px', top: y1 + 'px', width: (x2 - x1) + 'px', height: (y2 - y1) + 'px' });
+    const next = new Set(m.base);
+    $$('#pipeline .vcard[data-pid]').forEach(c => { const r = c.getBoundingClientRect(); if (r.right > x1 && r.left < x2 && r.bottom > y1 && r.top < y2) next.add(c.dataset.pid); });
+    const changed = next.size !== psel.size || [...next].some(id => !psel.has(id));
+    if (changed || !pselMode) { psel.clear(); next.forEach(id => psel.add(id)); pselMode = true; refreshProjects(); }
+  });
+  document.addEventListener('pointerup', () => {
+    if (!m) return;
+    if (m.el) { m.el.remove(); document.body.classList.remove('noselect'); const stop = (ev) => { ev.stopPropagation(); ev.preventDefault(); }; window.addEventListener('click', stop, { capture: true, once: true }); setTimeout(() => window.removeEventListener('click', stop, true), 50); }
+    m = null;
+  });
+})();
 function refreshProjects() {
   const box = $('#pipeline');
   if (!box) return;
@@ -758,7 +806,7 @@ function refreshProjects() {
     chips.append(chip(fmt(kept), ''));
   };
   const card = (p, buttons) => {
-    const c = document.createElement('article'); c.className = 'vcard' + (quickOpen.has(p.id) ? ' open' : '');
+    const c = document.createElement('article'); c.className = 'vcard' + (quickOpen.has(p.id) ? ' open' : ''); c.dataset.pid = p.id;
     c.title = 'Open video'; c.tabIndex = 0;
     c.onclick = (e) => {
       if (pselMode || e.metaKey || e.ctrlKey) { e.preventDefault(); pselMode = true; psel.has(p.id) ? psel.delete(p.id) : psel.add(p.id); refreshProjects(); return; }

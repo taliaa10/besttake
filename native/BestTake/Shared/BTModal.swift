@@ -221,6 +221,7 @@ struct AskCard: View {
 struct ModalLayer: View {
     @ObservedObject var modals = Modals.shared
     @ObservedObject var tp = TPBuild.shared
+    @ObservedObject var vsel = VideoSelect.shared
     @EnvironmentObject var library: Library
     var body: some View {
         ZStack {
@@ -235,6 +236,9 @@ struct ModalLayer: View {
             if modals.trakr {
                 Color.black.opacity(0.6).ignoresSafeArea().onTapGesture { modals.trakr = false }
                 TrakrRefreshSheet(after: modals.trakrAfter)
+            }
+            if vsel.selecting {
+                VStack { Spacer(); VideoSelectBar().padding(.bottom, isPhone ? 84 : 24) }
             }
             if tp.selecting && tp.preview == nil {
                 VStack { Spacer(); ClipBulkBar().padding(.bottom, isPhone ? 84 : 24) }

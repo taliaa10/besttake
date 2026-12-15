@@ -4,6 +4,9 @@ import AVFoundation
 #if os(iOS)
 import PhotosUI
 #endif
+#if os(macOS)
+import AppKit
+#endif
 
 /// Talking heads home: "Drop your raw clips" + the project sections (artifact: #thView + refreshProjects()).
 struct TalkingHeadsView: View {
@@ -18,6 +21,11 @@ struct TalkingHeadsView: View {
     #endif
 
     @State private var kindFilter = "all"   // all · talking · text
+    @ObservedObject private var vs = VideoSelect.shared
+    @State private var cardFrames: [UUID: CGRect] = [:]
+    @State private var marq: CGRect?
+    @State private var marqOn: Bool?
+    @State private var marqBase: Set<UUID> = []
     private var heads: [BTProject] {
         library.projects.filter { !$0.isDemo && (kindFilter == "all" || (kindFilter == "talking") == ($0.kind == .talkingHead)) }
     }
@@ -28,6 +36,9 @@ struct TalkingHeadsView: View {
                 Text("All videos").font(BT.font(isPhone ? 24 : 30, .bold))
                 Spacer()
                 BTSeg(options: [("all", "All"), ("talking", "Talking"), ("text", "Text")], selection: $kindFilter)
+                Button("Select") { if vs.selecting { vs.done() } else { vs.selecting = true } }
+                    .buttonStyle(BTButtonStyle(kind: vs.selecting ? .primary : .normal, small: true))
+                    .help("Pick several videos to change their product or delete them (or drag a box over them)")
                     .frame(maxWidth: isPhone ? 210 : 260)
             }
             if isPhone {
@@ -42,6 +53,7 @@ struct TalkingHeadsView: View {
             }
             sections
         }
+        .onDisappear { VideoSelect.shared.done() }
         .fileImporter(isPresented: $picking, allowedContentTypes: [.movie, .video, .mpeg4Movie, .quickTimeMovie], allowsMultipleSelection: true) { r in
             if case .success(let urls) = r { library.importVideos(urls) }
         }
@@ -158,6 +170,7 @@ struct TalkingHeadsView: View {
         let approved = heads.filter { $0.stage == .approved }
         let editing = heads.filter { $0.stage == .editing }
         let exported = heads.filter { $0.stage == .exported && !$0.review.archived }
+        let _ = { vs.visible = heads.map(\.id) }()
         if heads.isEmpty {
             Text("No projects yet. \(isPhone ? "Record or add" : "Drop") a video above.").font(BT.font(12)).foregroundStyle(BT.muted)
         } else {
@@ -191,6 +204,37 @@ struct TalkingHeadsView: View {
                     [("Archive", false, { var q = p; q.review.archived = true; library.save(q) })]
                 }
             }
+            .coordinateSpace(name: "vids")
+            .onPreferenceChange(CardFramesKey.self) { cardFrames = $0 }
+            .overlay(alignment: .topLeading) {
+                if let r = marq {
+                    RoundedRectangle(cornerRadius: 6).fill(BT.accent.opacity(0.10))
+                        .overlay(RoundedRectangle(cornerRadius: 6).stroke(BT.accent.opacity(0.75)))
+                        .frame(width: r.width, height: r.height).offset(x: r.minX, y: r.minY).allowsHitTesting(false)
+                }
+            }
+            #if os(macOS)
+            .contentShape(Rectangle())
+            .gesture(DragGesture(minimumDistance: 6, coordinateSpace: .named("vids"))
+                .onChanged { v in
+                    if marqOn == nil {
+                        marqOn = !cardFrames.values.contains { $0.contains(v.startLocation) }
+                        if marqOn == true {
+                            let mods = !NSEvent.modifierFlags.intersection([.shift, .command]).isEmpty
+                            marqBase = (vs.selecting || mods) ? vs.selected : []
+                            vs.selecting = true
+                        }
+                    }
+                    guard marqOn == true else { return }
+                    let r = CGRect(x: min(v.startLocation.x, v.location.x), y: min(v.startLocation.y, v.location.y),
+                                   width: abs(v.location.x - v.startLocation.x), height: abs(v.location.y - v.startLocation.y))
+                    marq = r
+                    var sel = marqBase
+                    for (id, f) in cardFrames where f.intersects(r) { sel.insert(id) }
+                    vs.selected = sel
+                }
+                .onEnded { _ in marq = nil; marqOn = nil })
+            #endif
         }
     }
 
@@ -223,13 +267,23 @@ struct TalkingHeadsView: View {
                     CountChip(n: items.count, tone: tone)
                     if let hint { Text(hint).font(BT.font(12)).foregroundStyle(BT.muted) }
                     Spacer()
+                    if vs.selecting && !items.isEmpty {
+                        let allIn = items.allSatisfy { vs.selected.contains($0.id) }
+                        Button(allIn ? "Unselect these" : "Select these") {
+                            if allIn { items.forEach { vs.selected.remove($0.id) } } else { items.forEach { vs.selected.insert($0.id) } }
+                        }
+                        .buttonStyle(.plain).font(BT.font(12)).foregroundStyle(BT.accent)
+                    }
                     trailing
                 }
                 if items.isEmpty, let empty {
                     Text(empty).font(BT.font(12)).foregroundStyle(BT.muted)
                 } else {
                     LazyVGrid(columns: [GridItem(.adaptive(minimum: isPhone ? 300 : 330), spacing: 12)], spacing: 12) {
-                        ForEach(items) { p in ProjectCard(project: p, buttons: buttons(p), open: { open(p.id) }) }
+                        ForEach(items) { p in
+                            ProjectCard(project: p, buttons: buttons(p), open: { open(p.id) })
+                                .background(GeometryReader { g in Color.clear.preference(key: CardFramesKey.self, value: [p.id: g.frame(in: .named("vids"))]) })
+                        }
                     }
                 }
             }
@@ -244,9 +298,11 @@ struct ProjectCard: View {
     let buttons: [(String, Bool, () -> Void)]
     let open: () -> Void
     @State private var confirmDelete = false
+    @ObservedObject private var vs = VideoSelect.shared
 
     var body: some View {
-        HStack(alignment: .top, spacing: 14) {
+        let picked = vs.selected.contains(project.id)
+        return HStack(alignment: .top, spacing: 14) {
             VideoThumb(url: library.videoURL(project))
                 .frame(width: 60, height: 106)
                 .clipShape(RoundedRectangle(cornerRadius: 8))
@@ -265,15 +321,33 @@ struct ProjectCard: View {
         }
         .padding(12)
         .background(RoundedRectangle(cornerRadius: 12).fill(BT.surface))
-        .overlay(RoundedRectangle(cornerRadius: 12).stroke(BT.border))
+        .overlay(RoundedRectangle(cornerRadius: 12).stroke(vs.selecting && picked ? BT.accent : BT.border, lineWidth: vs.selecting && picked ? 2 : 1))
         .overlay(alignment: .topTrailing) {
+            if vs.selecting {
+                ZStack {
+                    Circle().fill(picked ? BT.accent : Color.black.opacity(0.3))
+                    Circle().strokeBorder(picked ? BT.accent : BT.muted, lineWidth: 2)
+                    if picked { Image(systemName: "checkmark").font(.system(size: 10, weight: .heavy)).foregroundStyle(BT.onAccent) }
+                }
+                .frame(width: 22, height: 22).padding(10).allowsHitTesting(false)
+            } else {
             Button { confirmDelete = true } label: {
                 Image(systemName: "xmark").font(.system(size: 11, weight: .semibold)).foregroundStyle(BT.muted).frame(width: 26, height: 26)
             }
             .buttonStyle(.plain).padding(6).accessibilityLabel("Delete project")
+            }
         }
         .contentShape(Rectangle())
-        .onTapGesture { project.status == "ready" ? open() : Toast.shared.show("Still cutting… it opens when the AI cut is done") }
+        .onTapGesture {
+            #if os(macOS)
+            let cmd = !NSEvent.modifierFlags.intersection([.command, .shift]).isEmpty
+            #else
+            let cmd = false
+            #endif
+            if vs.selecting || cmd { vs.selecting = true; vs.toggle(project.id); return }
+            project.status == "ready" ? open() : Toast.shared.show("Still cutting… it opens when the AI cut is done")
+        }
+        .contextMenu { Button("Select") { vs.selecting = true; vs.toggle(project.id) } }
         .confirmationDialog("Delete \(project.name)?", isPresented: $confirmDelete) {
             Button("Delete", role: .destructive) { library.delete(project) }
         }

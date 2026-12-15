@@ -4,6 +4,7 @@
 ⬜ = not built yet · ✅ = done · — = not needed (web only)
 
 ## Feature log (newest first)
+- 2026-12-15 · Home / All videos: drag a box over videos (or ⌘-click / Select) and Set product for all of them at once; also delete. Web + native. ✅ Mac / ✅ iPhone (code; iPhone build pending)
 - 2026-12-15 · Artifact fix: the desktop (FFmpeg) export also places text/stickers by timeline position after clips are moved (the earlier fix only covered the browser export).
 - 2026-12-15 · Native fix: Q / W only trim the clip under the playhead (split + cut its left / right part), like the web app; before they cut every clip to that side.
 - 2026-12-15 · Artifact fix: after moving clips, text/stickers show (and export) where the timeline shows them; ↑/↓ step through the timeline's order. Native already works this way (overlays are in timeline time).
