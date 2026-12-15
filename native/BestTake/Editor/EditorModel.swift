@@ -264,18 +264,34 @@ final class EditorModel: ObservableObject {
     }
 
     /// Q / W: split at the playhead and cut everything to the left / right.
+    /// Q / W: split the clip under the playhead and cut the part to its left / right: only that clip,
+    /// never the clips beside it (artifact: trimAtPlayhead).
     func splitAndCut(left: Bool) {
-        let t = time
-        if let s = target, let a = starts()[s.id], t - a > 0.1, a + length(s) - t > 0.1 { split() }
-        let st = starts()
-        change { p in
-            for i in p.segments.indices where p.segments[i].keep {
-                guard let a = st[p.segments[i].id] else { continue }
-                let b = a + p.segments[i].playDuration
-                if (left && b <= t + 0.001) || (!left && a >= t - 0.001) { p.segments[i].keep = false; p.segments[i].reason = "manual" }
-            }
+        let t = time, st = starts()
+        guard let s = shown.first(where: { g in let a = st[g.id] ?? 0; return t >= a - 0.001 && t < a + length(g) - 0.001 }) ?? shown.last(where: { g in abs((st[g.id] ?? 0) + length(g) - t) < 0.002 }),
+              let i = p.segments.firstIndex(where: { $0.id == s.id }), s.keep else { Toast.shared.show("Move the playhead onto a clip"); return }
+        let a = st[s.id] ?? 0, b = a + length(s)
+        let nearStart = t <= a + 0.05, nearEnd = t >= b - 0.05
+        if left && nearStart { Toast.shared.show("Nothing to the left in this clip"); return }
+        if !left && nearEnd { Toast.shared.show("Nothing to the right in this clip"); return }
+        player.pause()
+        if (left && nearEnd) || (!left && nearStart) {   // the whole clip is on that side
+            change { $0.segments[i].keep = false; $0.segments[i].reason = "manual" }
+            selectNone(); return
         }
-        if left { seek(0) }
+        let srcT = s.start + (t - a) * s.speed
+        let newID = UUID()
+        change { p in
+            var l = p.segments[i], r = l
+            r.id = newID
+            l.end = srcT; r.start = srcT
+            if left { l.keep = false; l.reason = "manual" } else { r.keep = false; r.reason = "manual" }
+            p.segments[i] = l
+            p.segments.insert(r, at: i + 1)
+            for e in p.effects where e.segmentID == s.id { var c = e; c.id = UUID(); c.segmentID = newID; p.effects.append(c) }
+        }
+        selectNone()
+        seek(left ? a + 0.001 : t)
     }
 
     /// [ / ]: one speed step slower / faster.
