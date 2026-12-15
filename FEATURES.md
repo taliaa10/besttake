@@ -4,6 +4,7 @@
 ⬜ = not built yet · ✅ = done · — = not needed (web only)
 
 ## Feature log (newest first)
+- 2026-12-15 · Artifact fix: the desktop (FFmpeg) export also places text/stickers by timeline position after clips are moved (the earlier fix only covered the browser export).
 - 2026-12-15 · Native fix: Q / W only trim the clip under the playhead (split + cut its left / right part), like the web app; before they cut every clip to that side.
 - 2026-12-15 · Artifact fix: after moving clips, text/stickers show (and export) where the timeline shows them; ↑/↓ step through the timeline's order. Native already works this way (overlays are in timeline time).
 - 2026-12-15 · Duplicate selected (⌘D + toolbar button): text, stickers, pictures and sounds copy right after the original; a text-post clip is stitched in twice with its edits (web). Native: also clips in any video (copy inserted after, later overlays shift). ✅ Mac / ✅ iPhone (code; iPhone build pending)
