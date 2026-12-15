@@ -272,7 +272,7 @@ enum CutEngine {
             }
             midOf[wi] = m
         }
-        let LEAD = 0.07, TAIL = 0.1, PAD = 0.03, NEAR = 0.3
+        let LEAD = 0.07, TAIL = 0.16, PAD = 0.03, NEAR = 0.3
         let V = voice, hasV = V.count > 10
         func voiceStart(_ t0: Double, _ t1: Double) -> Double? {
             var i = max(0, Int((t0 * R).rounded()))
@@ -314,7 +314,10 @@ enum CutEngine {
                     let vs = voiceStart(first - 0.15, min(first + 0.6, last)), ve = voiceEnd(last)
                     let ov = s.overlapAudio
                     if let vs { a = max(a, max(a0, vs - (ov ? 0.04 : 0.09)) - PAD) }
-                    if let ve { b = min(b0 + PAD, max(b, min(b0, ve + (ov ? 0.05 : 0.1)) + PAD), max(ve + (ov ? 0.08 : 0.18), last - 0.15) + PAD) }
+                    // the end of a clip: let the last word finish ("toner", not "tone"). The quiet end of a word
+                    // can dip under the loudness line, so follow the voice itself, plus a little room
+                    let tail = ov ? 0.12 : 0.16
+                    if let ve { b = min(max(b0, ve + tail) + PAD, max(b, ve + tail + PAD), max(ve + (ov ? 0.16 : 0.24), last - 0.15) + PAD) }
                 }
                 spans.append((max(g.start, a), min(g.end, b)))
             }
@@ -370,7 +373,8 @@ enum CutEngine {
             if tags[i] != nil { continue }
             let prevEnd = i > 0 ? words[i - 1].end : 0, nextStart = i + 1 < words.count ? words[i + 1].start : duration
             let st = max(0, w.start - min(pad, max(0, (w.start - prevEnd) / 2)))
-            let en = min(duration, w.end + min(pad, max(0, (nextStart - w.end) / 2)))
+            // speech-to-text often stamps a word's end a little early: leave room, the tighten step trims to where the voice stops
+            let en = min(duration, w.end + min(max(pad, 0.3), max(0, (nextStart - w.end) / 2)))
             let contiguous = lastKept == i - 1
             let gap = lastKept.map { w.start - words[$0].end }
             if !iv.isEmpty && contiguous && (!s.removeSilence || (gap ?? 0) <= minSil || naturalPause(gap ?? 0, after: lastKept.map { words[$0] })) { iv[iv.count - 1].1 = max(iv[iv.count - 1].1, en) }
