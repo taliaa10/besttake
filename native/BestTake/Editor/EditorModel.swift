@@ -12,6 +12,8 @@ import UIKit
 final class EditorModel: ObservableObject {
     @Published var p: BTProject
     @Published var time: Double = 0            // playhead, in output (cut) time
+    @Published var peekTime: Double?          // hover preview: the moment under the mouse (the playhead stays put)
+    var shownTime: Double { peekTime ?? time } // what the preview shows: text, pictures and stickers follow it
     @Published var playing = false
     @Published var skipCuts = true
     @Published var selectedSeg: UUID?
@@ -409,8 +411,9 @@ final class EditorModel: ObservableObject {
 
     /// Hover preview: show a moment without moving the playhead (nil = back to the playhead).
     func peek(_ t: Double?) {
-        guard !playing else { return }
-        let v = max(0, min(total, t ?? time))
+        guard !playing else { if peekTime != nil { peekTime = nil }; return }
+        peekTime = t.map { max(0, min(total, $0)) }
+        let v = peekTime ?? time
         player.seek(to: CMTime(seconds: v, preferredTimescale: 600), toleranceBefore: .zero, toleranceAfter: .zero)
     }
 

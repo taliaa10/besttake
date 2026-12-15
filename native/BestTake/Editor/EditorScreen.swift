@@ -77,7 +77,7 @@ struct MacEditor: View {
     @State private var showKeys = false
     @State private var picker: ClipPick?
     @State private var pickingImage = false
-    @State private var hoverPreview = false
+    @AppStorage("bt-hover") private var hoverPreview = true   // on by default, remembered (artifact: bt-hover)
     @State private var keyMonitor: Any?
 
     var body: some View {
@@ -240,7 +240,7 @@ struct MacEditor: View {
                 }
                 StickerMenu(m: m, icon: true)
                 Rectangle().fill(BT.border2).frame(width: 1, height: 18).padding(.horizontal, 4)
-                BTIconButton(systemName: "eye", help: "Hover preview: point at the timeline to see that moment (O)", on: hoverPreview) { hoverPreview.toggle() }
+                BTIconButton(systemName: "eye", help: (hoverPreview ? "Hover preview: on" : "Hover preview: off") + " (O)", on: hoverPreview) { hoverPreview.toggle(); if !hoverPreview { m.peek(nil) } }
                 Rectangle().fill(BT.border2).frame(width: 1, height: 18).padding(.horizontal, 4)
                 BTIconButton(systemName: "arrow.uturn.backward", help: "Undo (Cmd+Z)") { m.undo() }
                 BTIconButton(systemName: "arrow.uturn.forward", help: "Redo (Shift+Cmd+Z)") { m.redo() }

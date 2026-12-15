@@ -56,7 +56,7 @@ struct PreviewStage: View {
                 PlayerSurface(player: m.player)
                     .contentShape(Rectangle())
                     .onTapGesture { m.selectNone() }
-                ForEach(m.p.texts.filter { m.time >= $0.start && m.time <= $0.end }) { t in
+                ForEach(m.p.texts.filter { m.shownTime >= $0.start && m.shownTime <= $0.end }) { t in
                     let it = TextDraw.item(t)
                     let r = TextDraw.bounds(it, W: w, H: h)
                     TextItemView(item: it, w: w, h: h)
@@ -70,7 +70,7 @@ struct PreviewStage: View {
                             m.updateText(t.id) { $0.x = min(0.95, max(0.05, t.x + g.translation.width / w)); $0.y = min(0.95, max(0.05, t.y + g.translation.height / h)) }
                         })
                 }
-                ForEach(m.p.images.filter { m.time >= $0.start && m.time <= $0.end }) { i in
+                ForEach(m.p.images.filter { m.shownTime >= $0.start && m.shownTime <= $0.end }) { i in
                     LocalImage(url: m.imageURL(i))
                         .frame(width: w * i.width)
                         .rotationEffect(.degrees(i.rotation))
@@ -81,9 +81,9 @@ struct PreviewStage: View {
                             m.updateImage(i.id) { $0.x = min(0.98, max(0.02, i.x + g.translation.width / w)); $0.y = min(0.98, max(0.02, i.y + g.translation.height / h)) }
                         })
                 }
-                ForEach(m.p.stickers.filter { m.time >= $0.start && m.time <= $0.end }) { st in
+                ForEach(m.p.stickers.filter { m.shownTime >= $0.start && m.shownTime <= $0.end }) { st in
                     let r = StickerDraw.box(st, W: w, H: h)
-                    StickerView(s: st, time: m.time, w: w, h: h)
+                    StickerView(s: st, time: m.shownTime, w: w, h: h)
                     Color.white.opacity(0.001)
                         .frame(width: r.width + 8, height: r.height + 8)
                         .overlay(RoundedRectangle(cornerRadius: 3).stroke(m.selectedSticker == st.id ? BT.accent : .clear, style: StrokeStyle(lineWidth: 1.5, dash: [5, 3])))

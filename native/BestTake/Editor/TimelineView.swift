@@ -217,6 +217,13 @@ struct TimelineView: View {
                 if compact { Spacer(minLength: 0) } else { videoLane(pps: pps) }
             }
             .padding(.bottom, 10)
+            // hover preview line: thin and see-through, follows the mouse (artifact: #hoverhead)
+            if hoverPreview, let pk = m.peekTime {
+                Rectangle().fill(Color.white.opacity(0.45)).frame(width: 1)
+                    .frame(maxHeight: .infinity)
+                    .offset(x: CGFloat(pk) * pps)
+                    .allowsHitTesting(false)
+            }
             Rectangle().fill(Color.white).frame(width: 2)
                 .frame(maxHeight: .infinity)
                 .offset(x: playX)
@@ -242,6 +249,7 @@ struct TimelineView: View {
     private func scrub(pps: CGFloat) -> some Gesture {
         DragGesture(minimumDistance: 0).onChanged { g in
             guard pinchBase == nil, TimelineGate.ok else { return }       // two fingers = zoom, not seek
+            m.peekTime = nil
             m.seek(Double(max(0, g.location.x) / pps))
         }
     }
