@@ -12,6 +12,11 @@ struct BestTakeApp: App {
         #if os(iOS)
         BTAudio.playback()
         #endif
+        // get Whisper ready a few seconds after opening, so the first video already uses it
+        Task.detached(priority: .utility) {
+            try? await Task.sleep(for: .seconds(3))
+            await WhisperTranscriber.shared.warmUpIfDownloaded()
+        }
     }
 
     var body: some Scene {

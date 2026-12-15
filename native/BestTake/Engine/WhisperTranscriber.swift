@@ -21,6 +21,20 @@ actor WhisperTranscriber {
         #endif
     }
 
+    /// Is the model already on this device? (Then loading it is quick and needs no internet.)
+    static var isDownloaded: Bool {
+        let name = modelName
+        guard let e = FileManager.default.enumerator(at: modelsDir, includingPropertiesForKeys: nil) else { return false }
+        for case let u as URL in e where u.lastPathComponent == name {
+            return FileManager.default.fileExists(atPath: u.appendingPathComponent("AudioEncoder.mlmodelc").path)
+        }
+        return false
+    }
+
+    /// App open: load Whisper in the background so the first video already uses it.
+    /// Only when it's already downloaded: the first big download never starts just from opening the app.
+    func warmUpIfDownloaded() { if Self.isDownloaded { warmUp() } }
+
     /// True once the model is downloaded and loaded.
     var isReady: Bool { pipe != nil }
 
@@ -62,7 +76,12 @@ actor WhisperTranscriber {
     /// Returns nil when the model isn't ready yet (it starts getting ready), or when Whisper is too slow:
     /// the cut then uses Apple's recognizer instead of sitting stuck.
     func wordsIfReady(samples: [Float], duration: Double) async -> [BTWord]? {
-        guard let p = pipe else { warmUp(); return nil }
+        if pipe == nil {
+            warmUp()
+            // already downloaded and loading from the phone/Mac itself: that's quick, so wait a little for it
+            if Self.isDownloaded { for _ in 0..<40 where pipe == nil { try? await Task.sleep(for: .milliseconds(500)) } }
+        }
+        guard let p = pipe else { return nil }
         let limit = max(45, duration * 1.5)
         nonisolated(unsafe) let pp = p
         return await withCheckedContinuation { (c: CheckedContinuation<[BTWord]?, Never>) in
