@@ -281,6 +281,24 @@ const TP = (() => {
     }
     if (n) { await saveSettings(); render(); toast(`Added ${n} clip${n > 1 ? 's' : ''}`); }
   }
+  /* a clip made in the editor (Save to my clips): your edits baked in, no text */
+  async function addRendered(blob, o) {
+    const s = await getSettings(); s.tpClips = s.tpClips || [];
+    if (!s.tpSections || !s.tpSections.length) s.tpSections = DEF_SECTIONS.map(x => ({ ...x }));
+    const id = 'c' + uid();
+    const f = new File([blob], (o.name || 'Edited clip') + '.mp4', { type: 'video/mp4' });
+    const url = URL.createObjectURL(f);
+    let meta = { duration: 0, thumb: null };
+    try { meta = await loadVideoMeta(url); } catch (e) {}
+    URL.revokeObjectURL(url);
+    await Store.putFile('tp:' + id, f);
+    if (meta.thumb) { await Store.putFile('tpthumb:' + id, meta.thumb); thumbs.set(id, meta.thumb); }
+    s.tpClips.push({ id, name: (o.name || 'Edited clip').slice(0, 40), section: o.section || 'unsorted', shot: '', product: o.product || '', dur: +(meta.duration || 0).toFixed(2), added: Date.now(), edited: true, ...(o.from ? { fromPost: o.from } : {}) });
+    await saveSettings();
+    try { render(); } catch (e) {}
+    return id;
+  }
+  window.tpAddRendered = addRendered;
   /* ---------- bulk select: pick many clips, then move / tag / delete them together ---------- */
   let selMode = false, chosen = new Set(), lastPick = null;
   function setSelMode(v) { selMode = v; if (!v) chosen.clear(); render(); }

@@ -934,3 +934,7 @@ table.qi td{color:#ededf2;font-variant-numeric:tabular-nums}
 .cv-btns{display:flex;gap:6px}
 .cv-none{padding:10px}
 .cv-hint{margin:0}
+
+/* Save to my clips */
+.sc-prog{display:flex;flex-direction:column;gap:6px;margin:8px 0}
+#saveClipModal .cp-row input,#saveClipModal .cp-row select{min-width:0}

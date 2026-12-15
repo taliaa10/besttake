@@ -1320,6 +1320,7 @@ async function openEditor(id) {
   P.effects = P.effects || [];
   P.captions = Object.assign({ ...DEFAULT_CAPTIONS }, P.captions || {});
   renderEditorDetails();
+  { const sb = $('#saveClipBtn'); if (sb) sb.classList.remove('hidden'); }
   for (const q of ['#addClip', '#replaceClip']) { const ac = $(q); if (ac) ac.classList.toggle('hidden', !(p.kind === 'textpost' && Array.isArray(p.sources) && p.sources.length)); }
   for (const o of P.overlays || []) if (o.type === 'text' && o.style === 'plain' && !o.v2style) { o.style = 'shadow'; o.v2style = true; }
   if (!P.captions.v2) { P.captions.enabled = false; P.captions.v2 = true; Store.putProject(P); } // captions start off
@@ -3079,7 +3080,7 @@ async function exportFromSources(ranges, nFrames, c2, drawRest, queueSize, check
 }
 /* The finished soundtrack for the kept ranges: cuts joined with tiny fades, speed changes with the
    voice kept natural, muted clips silent, your sounds mixed in. Shared by both renderers. */
-async function mixAudio(ranges, progress) {
+async function mixAudio(ranges, progress, noSounds) {
   const file = await Store.getFile(P.id);
   let abuf = null;
   try { abuf = await decodeAudio(file, P.sync); } catch (e) { abuf = null; }
@@ -3113,15 +3114,16 @@ async function mixAudio(ranges, progress) {
     }
     o += p.n;
   }
-  if (progress) progress(0.02, 'Mixing in your sounds…');
-  await SFX.mixInto(outCh, sr);
+  if (!noSounds) { if (progress) progress(0.02, 'Mixing in your sounds…'); await SFX.mixInto(outCh, sr); }
   return { chans: ch === 1 ? [outCh[0], outCh[0]] : outCh, sr, n: totalN };
 }
-async function renderExport(progress) {
-  const ranges = keptRanges();
+/* opt (Save to my clips): ranges = only these pieces; bare = no text/captions/added sounds;
+   keepPics = keep stickers and pictures; keepSounds = keep your added sounds */
+async function renderExport(progress, opt = {}) {
+  const ranges = opt.ranges || keptRanges();
   const total = ranges.reduce((a, [s, e, sp]) => a + (e - s) / sp, 0);
   progress(0, 'Reading audio…');
-  let mix = await mixAudio(ranges, progress);
+  let mix = await mixAudio(ranges, progress, opt.bare && !opt.keepSounds);
   let sr = mix ? mix.sr : 48000; const ch = mix ? 2 : 0;
   const vcfg = await pickVideoCodec();
   let acfg = null;
@@ -3171,10 +3173,11 @@ async function renderExport(progress) {
   const cv = document.createElement('canvas'); cv.width = OUT_W; cv.height = OUT_H;
   const c2 = cv.getContext('2d');
   c2.imageSmoothingEnabled = true; c2.imageSmoothingQuality = 'high';   // the default ('low') blurs and aliases when footage is resized
-  const caps = P.captions.enabled ? buildCaptions() : [];
+  const caps = P.captions.enabled && !opt.bare ? buildCaptions() : [];
+  const showOv = (o) => !opt.bare || (opt.keepPics && o.type !== 'text');
   const nFrames = Math.max(1, Math.round(total * FPS));
   const drawRest = (k, t) => {
-    for (const o of P.overlays) if (t >= o.start && t < o.end) drawItem(c2, o, OUT_W, OUT_H, o.type === 'sticker' ? o.start + stickerPhase(o, t, FPS).a : t);
+    for (const o of P.overlays) if (showOv(o) && t >= o.start && t < o.end) drawItem(c2, o, OUT_W, OUT_H, o.type === 'sticker' ? o.start + stickerPhase(o, t, FPS).a : t);
     const cap = caps.find(cc => t >= cc.start && t < cc.end);
     if (cap) drawItem(c2, captionItem(cap), OUT_W, OUT_H);
     const frame = new VideoFrame(cv, { timestamp: Math.round(k * 1e6 / FPS), duration: Math.round(1e6 / FPS) });
@@ -4635,6 +4638,101 @@ const PZ = { z: 1, x: 0, y: 0 };
   addEventListener('resize', () => { if (PZ.z > 1) apply(); });
 })();
 
+/* ---- Save to my clips: the selected clips, exactly as you edited them (speed, quick actions, flip, cuts, mute),
+   rendered into ONE new clip in your library. No text (or captions / added sounds unless you ask), so next time
+   you just pick it in Build a post instead of redoing the edits. ---- */
+(function () {
+  const btn = $('#saveClipBtn'); if (!btn) return;
+  const esc = (s) => String(s).replace(/[&<>"']/g, (c) => ({ '&': '&amp;', '<': '&lt;', '>': '&gt;', '"': '&quot;', "'": '&#39;' }[c]));
+  let m = null, segsNow = [], busy = false;
+  // the clips to save: the ones you selected (Shift-click / drag a box), else the clicked clip, else every kept clip
+  function pick() {
+    let list = msel.filter(x => x.type === 'seg').map(x => P.segments.find(g => g.id === x.id)).filter(g => g && g.keep);
+    if (!list.length && sel && sel.type === 'seg') { const g = P.segments.find(x => x.id === sel.id); if (g && g.keep) list = [g]; }
+    const all = !list.length;
+    if (all) list = P.segments.filter(g => g.keep);
+    return { list: [...list].sort(byOrder), all };
+  }
+  function rangesOf(list) {
+    const r = [];
+    for (const g of list) {
+      if (g.end - g.start < 0.02) continue;
+      const mu = !!(P.videoMuted || g.muted);
+      const l = r[r.length - 1];
+      if (l && Math.abs(l[1] - g.start) < 0.005 && l[2] === spd(g) && l[3] === mu) l[1] = g.end; else r.push([g.start, g.end, spd(g), mu]);
+    }
+    return r;
+  }
+  function modal() {
+    if (m) return m;
+    m = document.createElement('div'); m.id = 'saveClipModal'; m.className = 'modal hidden';
+    m.innerHTML = `<div class="modal-card cp-card" role="dialog" aria-modal="true" aria-labelledby="scTitle" style="max-width:440px">
+      <div class="cp-head"><h2 id="scTitle">Save to my clips</h2><button class="btn icon sm" id="scX" aria-label="Close">×</button></div>
+      <p class="muted small" id="scWhat"></p>
+      <div class="cp-row"><label for="scName">Name</label><input id="scName" maxlength="40" style="flex:1"></div>
+      <div class="cp-row"><label for="scSec">Section</label><select id="scSec" style="flex:1"></select></div>
+      <div class="cp-row"><label for="scProd">Product</label><select id="scProd" style="flex:1"></select></div>
+      <label class="check small"><input type="checkbox" id="scPics"> Also keep stickers and pictures</label>
+      <label class="check small"><input type="checkbox" id="scSnd"> Also keep sounds I added</label>
+      <p class="muted small">Text and captions are left out. Speed, quick actions (zoom, push), flips, cuts and muted parts are kept.</p>
+      <div class="sc-prog hidden" id="scProg"><div class="bar"><div id="scBar"></div></div><span class="muted small" id="scLabel"></span></div>
+      <div class="row-btns" style="justify-content:flex-end;gap:8px;margin-top:6px"><button class="btn" id="scCancel">Cancel</button><button class="btn primary" id="scSave">Save clip</button></div>
+    </div>`;
+    document.body.appendChild(m);
+    const close = () => { if (busy) { exportCancel = true; return; } m.classList.add('hidden'); };
+    m.querySelector('#scX').onclick = close; m.querySelector('#scCancel').onclick = close;
+    m.addEventListener('pointerdown', (e) => { if (e.target === m && !busy) close(); });
+    m.addEventListener('keydown', (e) => { if (e.key === 'Escape') close(); if (e.key === 'Enter' && e.target.id === 'scName') m.querySelector('#scSave').click(); });
+    m.querySelector('#scSave').onclick = save;
+    return m;
+  }
+  async function open() {
+    if (!P) return;
+    if (!canExport()) { toast("Saving clips needs Google Chrome (it renders the video)."); return; }
+    if (!window.tpAddRendered) { toast('Open the Text posts tab once, then try again'); return; }
+    const { list, all } = pick();
+    if (!list.length) { toast('Nothing is kept on the timeline'); return; }
+    segsNow = list;
+    modal();
+    const lib = window.tpLibrary(), st = await getSettings();
+    const len = rangesOf(list).reduce((a, [s, e, sp]) => a + (e - s) / sp, 0);
+    $('#scWhat').textContent = all ? `Every kept clip in this video (${fmt(len, true)}). To save just some, Shift-click or drag a box over them on the timeline first.` : `${list.length} clip${list.length > 1 ? 's' : ''} you selected (${fmt(len, true)}), saved as one clip.`;
+    const nm = (list[0].text || '').split(' · ').pop() || P.name || 'Edited clip';
+    $('#scName').value = (list.length > 1 ? nm + ' combo' : nm).slice(0, 40);
+    const sec = $('#scSec'); sec.innerHTML = '';
+    for (const x of lib.sections) { const o = document.createElement('option'); o.value = x.id; o.textContent = x.name; sec.append(o); }
+    const firstSrc = (P.sources || []).find(x => list[0].start >= x.from - 1e-3 && list[0].start < x.to);
+    const srcClip = firstSrc && lib.clips.find(c => 'tp:' + c.id === firstSrc.file);
+    sec.value = [st.tpSaveSec, srcClip && srcClip.section].find(v => v && [...sec.options].some(o => o.value === v)) || sec.options[0].value;
+    const pr = $('#scProd'); pr.innerHTML = '<option value="">No product</option>';
+    for (const p of (st.products || [])) { const o = document.createElement('option'); o.value = p.key; o.textContent = p.name; pr.append(o); }
+    pr.value = (P.review && P.review.productKey) || (srcClip && srcClip.product) || '';
+    $('#scProg').classList.add('hidden'); $('#scSave').disabled = false;
+    m.classList.remove('hidden'); setTimeout(() => $('#scName').select(), 30);
+  }
+  async function save() {
+    if (busy) return;
+    busy = true; exportCancel = false; video.pause();
+    const name = $('#scName').value.trim() || 'Edited clip', section = $('#scSec').value, product = $('#scProd').value;
+    $('#scSave').disabled = true; $('#scProg').classList.remove('hidden');
+    const prog = (f, label) => { $('#scBar').style.width = Math.round(f * 100) + '%'; $('#scLabel').textContent = label; };
+    try {
+      const blob = await renderExport(prog, { ranges: rangesOf(segsNow), bare: true, keepPics: $('#scPics').checked, keepSounds: $('#scSnd').checked });
+      const st = await getSettings(); st.tpSaveSec = section; saveSettings();
+      await window.tpAddRendered(blob, { name, section, product, from: P.id });
+      const secName = (window.tpLibrary().sections.find(x => x.id === section) || {}).name || 'your clips';
+      busy = false; m.classList.add('hidden');
+      toast(`Saved “${name}” to ${secName}. Pick it in Build a post like any clip.`, 4000);
+    } catch (e) {
+      busy = false;
+      if (String(e.message) === 'cancelled') { m.classList.add('hidden'); return; }
+      console.error(e); $('#scLabel').textContent = 'Could not save: ' + (e.message || e); $('#scSave').disabled = false;
+    }
+  }
+  btn.onclick = open;
+  window.btSaveToClips = open;
+})();
+
 /* ---- Add clip (text posts): pick any clip from any section of your library and slot it in after the current clip ---- */
 (function () {
   const btn = $('#addClip'); if (!btn) return;
@@ -4762,6 +4860,7 @@ const SHORTCUTS = (() => {
     ['Add', 'T', 'Add text', (e) => e.code === 'KeyT', click('#addText'), '#addText'],
     ['Add', 'I', 'Add a picture', (e) => e.code === 'KeyI', () => $('#addImage').click(), () => $('#addImage') && $('#addImage').closest('label')],
     ['Add', 'K', 'Add an animated sticker', (e) => e.code === 'KeyK', click('#addSticker'), '#addSticker'],
+    ['Add', '⇧S', 'Save the selected clips (with your edits, no text) to your clip library', (e) => e.code === 'KeyS' && e.shiftKey && !e.metaKey && !e.ctrlKey, () => { if (window.btSaveToClips) window.btSaveToClips(); }, '#saveClipBtn'],
     ['Add', 'C', 'Add a clip from any section (text posts)', (e) => e.code === 'KeyC' && !e.shiftKey, () => { const b = $('#addClip'); if (b && !b.classList.contains('hidden')) b.click(); else toast('Adding clips works on text posts'); }, '#addClip'],
     ['Add', '⇧C', 'Replace the selected clip with one from any section (text posts)', (e) => e.code === 'KeyC' && e.shiftKey, () => { const b = $('#replaceClip'); if (b && !b.classList.contains('hidden')) b.click(); else toast('Replacing clips works on text posts'); }, '#replaceClip'],
     ['Quick actions', 'P', 'Punch in (medium) on the clip', (e) => e.code === 'KeyP', quick('punch'), () => document.querySelector('.qsizes button[data-act="punch"][data-size="m"]')],
