@@ -55,7 +55,7 @@ struct PreviewStage: View {
                 RoundedRectangle(cornerRadius: fullScreen ? 0 : 10).fill(Color.black)
                 PlayerSurface(player: m.player)
                     .contentShape(Rectangle())
-                    .onTapGesture { m.selectNone() }
+                    .onTapGesture { m.selectNone(); m.togglePlay() }   // click the video: play / pause
                 ForEach(m.p.texts.filter { m.shownTime >= $0.start && m.shownTime <= $0.end }) { t in
                     let it = TextDraw.item(t)
                     let r = TextDraw.bounds(it, W: w, H: h)

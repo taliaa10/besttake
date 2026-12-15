@@ -85,7 +85,7 @@ struct MacEditor: View {
             topBar
             HStack(spacing: 0) {
                 rail
-                ScrollView { leftPanel.padding(16) }
+                ScrollViewReader { proxy in ScrollView { leftPanel.padding(16) }.environment(\.panelScroll, proxy) }
                     .frame(width: 300).background(BT.panel)
                     .overlay(alignment: .trailing) { Rectangle().fill(BT.border).frame(width: 1) }
                 VStack(spacing: 10) {
@@ -514,7 +514,7 @@ struct PhoneEditor: View {
                     Button("Done") { sheet = nil }.font(BT.font(16, .semibold)).foregroundStyle(BT.accent)
                 }
                 .padding(.horizontal, 18).padding(.top, 20).padding(.bottom, 8)
-                ScrollView { sheetContent(s).padding(.horizontal, 18).padding(.bottom, 34) }
+                ScrollViewReader { proxy in ScrollView { sheetContent(s).padding(.horizontal, 18).padding(.bottom, 34) }.environment(\.panelScroll, proxy) }
             }
             .foregroundStyle(BT.text)
             .environmentObject(library)

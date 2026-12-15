@@ -92,6 +92,12 @@ final class EditorModel: ObservableObject {
     }
 
     /// The segment under the playhead, or the one you clicked.
+    /// The clip playing at the playhead (ignores what's selected): the transcript follows it.
+    var playingSeg: UUID? {
+        let st = starts()
+        return shown.first { s in let a = st[s.id] ?? 0; return time >= a && time < a + length(s) }?.id
+    }
+
     var target: BTSegment? {
         if let id = selectedSeg, let s = p.segments.first(where: { $0.id == id }) { return s }
         let st = starts()

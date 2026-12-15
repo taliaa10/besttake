@@ -5,8 +5,15 @@ import UniformTypeIdentifiers
 
 /// TRANSCRIPT (artifact: renderTranscript): every stretch of the video as a card. Click to jump there,
 /// Cut / Restore, double-click a word to fix it. The line playing now gets a blue bar on the left.
+/// The panel's scroll view, so the transcript can keep the line that's playing in view.
+private struct PanelScrollKey: EnvironmentKey { static let defaultValue: ScrollViewProxy? = nil }
+extension EnvironmentValues {
+    var panelScroll: ScrollViewProxy? { get { self[PanelScrollKey.self] } set { self[PanelScrollKey.self] = newValue } }
+}
+
 struct TranscriptPanel: View {
     @ObservedObject var m: EditorModel
+    @Environment(\.panelScroll) private var scroll
     @State private var editing: Int?
     @State private var draft = ""
 
@@ -24,7 +31,7 @@ struct TranscriptPanel: View {
     }
 
     var body: some View {
-        let now = m.target?.id
+        let now = m.playing ? m.playingSeg : m.target?.id
         VStack(alignment: .leading, spacing: 12) {
             Eyebrow("Transcript")
             Text("Click a line to jump there. Use the button to cut it or bring it back.").font(BT.font(12)).foregroundStyle(BT.muted)
@@ -71,6 +78,7 @@ struct TranscriptPanel: View {
                     .background(RoundedRectangle(cornerRadius: 8).fill(cut ? Color.clear : BT.surface))
                     .overlay(alignment: .leading) { if now == line.id { UnevenRoundedRectangle(topLeadingRadius: 8, bottomLeadingRadius: 8).fill(BT.blue).frame(width: 3) } }
                     .overlay(RoundedRectangle(cornerRadius: 8).stroke(m.selectedSeg == line.id ? BT.accent : Color.clear))
+                    .id(line.id)
                     .contentShape(Rectangle())
                     .onTapGesture {
                         m.selectNone(); m.selectedSeg = line.id
@@ -78,6 +86,11 @@ struct TranscriptPanel: View {
                     }
                 }
             }
+        }
+        // while the video plays, keep the line being said in view (artifact: the transcript scrolls along)
+        .onChange(of: m.playing ? m.playingSeg : nil) { _, id in
+            guard let id, let scroll else { return }
+            withAnimation(.easeOut(duration: 0.25)) { scroll.scrollTo(id, anchor: .center) }
         }
     }
 }
