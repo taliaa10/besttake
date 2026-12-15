@@ -66,12 +66,17 @@ final class Library: ObservableObject {
             for d in dirs where d.hasDirectoryPath {
                 self.download(d)
                 let j = d.appendingPathComponent("project.json")
+                // a new video from the other device can arrive as an iCloud placeholder (.project.json.icloud):
+                // ask iCloud for the real file, or the project never shows up on this device
+                self.download(j)
                 if let data = self.read(j), let p = try? dec.decode(BTProject.self, from: data) {
                     list.append(p)
                     self.download(d.appendingPathComponent(p.sourceFile))
                 }
             }
             list.sort { $0.created > $1.created }
+            self.download(self.root.appendingPathComponent("settings.json"))
+            self.download(self.root.appendingPathComponent("textposts.json"))
             let s = self.read(self.root.appendingPathComponent("settings.json")).flatMap { try? dec.decode(BTSettings.self, from: $0) }
             let t = self.read(self.root.appendingPathComponent("textposts.json")).flatMap { try? dec.decode(BTTextLibrary.self, from: $0) }
             DispatchQueue.main.async {
