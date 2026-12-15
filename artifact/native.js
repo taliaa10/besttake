@@ -194,7 +194,8 @@ const Native = (() => {
         const sg = segAt(t);
         const act = effs.filter(x => t >= x.start && t < x.end).map(x => effs.indexOf(x));
         const ov = [], anim = [];
-        (P.overlays || []).forEach((o, i) => { if (t >= o.start && t < o.end) { ov.push(i); if (o.type === 'sticker') anim.push(i + ':' + stickerPhase(o, t, FPSo).key); } });
+        // moved clips: text goes where the timeline shows it, same as the editor's player (app.js ovOn)
+        (P.overlays || []).forEach((o, i) => { if (typeof ovOn === 'function' ? ovOn(o, t) : (t >= o.start && t < o.end)) { ov.push(i); if (o.type === 'sticker') anim.push(i + ':' + stickerPhase(o, t, FPSo).key); } });
         const ci = caps.findIndex(cc => t >= cc.start && t < cc.end);
         frames.push({ t, ri, sp, file, from, flip: !!(sg && sg.flip), ek: act.join(','), ok: ov.join(',') + '|' + ci + (anim.length ? '|' + anim.join(',') : ''), act, ov, ci });
       }
