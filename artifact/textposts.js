@@ -846,6 +846,53 @@ const TP = (() => {
     if (window.btRefreshCover) await window.btRefreshCover(p, true).catch(() => {});   // new first clip → new cover
     return { at: Tins, len: L };
   }
+  /* ---------- duplicate one clip of a made post (editor's Duplicate, ⌘D) ----------
+     The clip at time T is stitched in twice; the copy keeps the original's cuts, speed, flips and quick actions
+     (no text: overlays stay with the original). Everything after it moves over by the copy's length. */
+  async function duplicateClip(pid, T, progress) {
+    const p = projects.get(pid);
+    if (!p || !Array.isArray(p.sources) || !p.sources.length) throw new Error('Duplicating clips works on text posts.');
+    T = dropDeadSources(p)(T);
+    const list = [];
+    for (const s of p.sources) {
+      const id = s.file.replace(/^tp:/, ''), file = await Store.getFile(s.file);
+      if (!file) throw new Error('One of this post’s clips is no longer in your library, so the post can’t be rebuilt.');
+      list.push({ ...(clipById(id) || { id, name: 'clip' }), dur: s.to - s.from, file });
+    }
+    let i = p.sources.findIndex(s => T >= s.from - 1e-6 && T < s.to - 1e-6);
+    if (i < 0) i = p.sources.length - 1;
+    const A = p.sources[i].from, Tins = p.sources[i].to;
+    list.splice(i + 1, 0, { ...list[i] });
+    const { blob, lens, audio } = await stitch(list, progress);
+    const L = lens[i + 1], eps = 1e-4, r3 = (x) => +x.toFixed(3);
+    const mS = (x) => (x >= Tins - eps ? r3(x + L) : x);
+    const mE = (x) => (x > Tins + eps ? r3(x + L) : x);
+    const span = (o) => { const s0 = o.start, e0 = o.end; o.start = mS(s0); o.end = (s0 < Tins - eps && e0 > Tins + eps) ? r3(e0 + L) : mE(e0); };
+    const inside = (o) => o.start >= A - eps && o.end <= Tins + eps;
+    const D = Tins - A, cp = (x) => r3(Math.min(Tins + L, x + D));    // original → copy
+    let nid = Math.max(0, ...p.segments.map(s => +s.id || 0)) + 1;
+    const copies = p.segments.filter(inside).map(g => ({ ...g, id: nid++, start: cp(g.start), end: cp(g.end), ...(g.ord != null ? { ord: undefined } : {}) }));
+    const fxCopies = (p.effects || []).filter(inside).map(e => ({ ...e, id: (e.id != null ? String(e.id) + 'd' + nid++ : undefined), start: cp(e.start), end: cp(e.end), ...(e.at != null ? { at: cp(e.at) } : {}) }));
+    const segs = [];
+    for (const g of p.segments) {
+      if (g.start < Tins - eps && g.end > Tins + eps) { segs.push({ ...g, end: Tins }); segs.push({ ...g, id: nid++, start: r3(Tins + L), end: r3(g.end + L) }); }
+      else segs.push({ ...g, start: mS(g.start), end: mE(g.end) });
+    }
+    p.segments = segs.concat(copies.filter(g => g.end - g.start > 0.005)).sort((a, b) => a.start - b.start);
+    for (const o of p.overlays || []) span(o);
+    for (const e of p.effects || []) { span(e); if (e.at != null) e.at = mS(e.at); }
+    p.effects = (p.effects || []).concat(fxCopies);
+    for (const x of p.sounds || []) if (x.at != null) x.at = mS(x.at);
+    for (const w of p.words || []) { w.start = mS(w.start); w.end = mE(w.end); }
+    let acc = 0;
+    p.sources = list.map((c, k) => { const s = { file: 'tp:' + c.id, from: r3(acc), to: r3(acc + lens[k]) }; acc += lens[k]; return s; });
+    p.duration = r3(acc);
+    try { p.waveform = peaks(await to16k(audio), 50); } catch (e) {}
+    await Store.putFile(pid, new File([blob], 'text post.mp4', { type: 'video/mp4' }));
+    await Store.putProject(p);
+    return { at: Tins, len: L };
+  }
+  window.tpDuplicateClip = duplicateClip;
   /* ---------- swap one clip of a made post for another clip (editor's "Replace clip") ----------
      The post is rebuilt with clip i swapped. Anything inside the old clip is stretched/squeezed to fit the new one;
      everything after it moves by the difference in length. The old clip's cuts are dropped: the new clip plays whole. */

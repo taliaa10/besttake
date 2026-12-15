@@ -4,6 +4,7 @@
 ⬜ = not built yet · ✅ = done · — = not needed (web only)
 
 ## Feature log (newest first)
+- 2026-12-15 · Duplicate selected (⌘D + toolbar button): text, stickers, pictures and sounds copy right after the original; a text-post clip is stitched in twice with its edits (web). Native: also clips in any video (copy inserted after, later overlays shift). ✅ Mac / ✅ iPhone (code; iPhone build pending)
 - 2026-12-15 · Artifact: fast hover tooltips (0.2 s instead of the browser's 1–2 s). Mac app: tooltip delay 0.25 s. ✅ Mac / — iPhone (no hover)
 - 2026-12-15 · Artifact: Save to my clips. Select clips on the timeline (or the whole video), and it renders them with your edits (speed, quick actions, flip, cuts, mute) and no text into one new library clip; optional keep stickers/pictures and added sounds. Toolbar bookmark button, ⇧S. ✅ Mac / ✅ iPhone (code; iPhone build pending). Native saves without stickers/sounds.
 - 2026-12-15 · Cut engine keeps natural pauses: under 0.25 s always, and up to 0.6 s after a comma (lists no longer get choppy 0.1 s cuts). Web + native. Native editor: labeled Re-cut button in the top bar (asks first; Undo brings clips back).

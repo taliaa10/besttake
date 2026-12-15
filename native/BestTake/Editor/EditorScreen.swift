@@ -256,6 +256,7 @@ struct MacEditor: View {
                 Rectangle().fill(BT.border2).frame(width: 1, height: 18).padding(.horizontal, 4)
                 BTIconButton(systemName: "arrow.uturn.backward", help: "Undo (Cmd+Z)") { m.undo() }
                 BTIconButton(systemName: "arrow.uturn.forward", help: "Redo (Shift+Cmd+Z)") { m.redo() }
+                BTIconButton(systemName: "plus.square.on.square", help: "Duplicate what's selected (⌘D)") { m.duplicateSelected() }
                 BTIconButton(systemName: "arrow.clockwise", help: "Re-cut from the full video (⇧R)") { m.askRecut() }
                 BTIconButton(systemName: "keyboard", help: "Keyboard shortcuts (?)") { showKeys = true }
                 Spacer()
@@ -293,6 +294,7 @@ struct MacEditor: View {
             switch k {
             case "z": shift ? m.redo() : m.undo(); return true
             case "e": m.export(); return true
+            case "d": m.duplicateSelected(); return true
             default: return false
             }
         }
@@ -594,6 +596,7 @@ struct PhoneEditor: View {
                 tool("Frame", "rectangle.portrait", on: sheet == .frame) { sheet = .frame }
                 tool("Transcript", "text.alignleft", on: sheet == .transcript) { sheet = .transcript }
                 tool("Re-cut", "arrow.clockwise") { m.askRecut() }
+                tool("Duplicate", "plus.square.on.square") { m.duplicateSelected() }
                 tool("Save clips", "bookmark") { saveClips = true }
                 if m.p.kind == .textPost {
                     tool("Add clip", "plus.rectangle.on.rectangle") { picker = .add }

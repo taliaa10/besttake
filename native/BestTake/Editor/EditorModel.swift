@@ -581,6 +581,65 @@ final class EditorModel: ObservableObject {
         return (comp, video, mix)
     }
 
+    // MARK: Duplicate (⌘D)
+
+    /// Copies of what's selected go right after the originals (artifact: duplicateSelected).
+    /// Text, pictures, stickers and sounds: same length, starting where the original ends.
+    /// Clips: the copy plays right after (its speed, flip, mute and quick actions come along; text doesn't),
+    /// and everything after it moves over to make room.
+    func duplicateSelected() {
+        let end = total
+        func after(_ s: Double, _ e: Double) -> (Double, Double) {
+            let len = max(0.1, e - s), a = min(e, max(0, end - 0.1))
+            return (a, min(max(end, a + 0.1), a + len))
+        }
+        if let id = selectedText, let o = p.texts.first(where: { $0.id == id }) {
+            var c = o; c.id = UUID(); (c.start, c.end) = after(o.start, o.end)
+            change { $0.texts.append(c) }; selectNone(); selectedText = c.id
+            Toast.shared.show("Text duplicated · the copy is right after it"); return
+        }
+        if let id = selectedImage, let o = p.images.first(where: { $0.id == id }) {
+            var c = o; c.id = UUID(); (c.start, c.end) = after(o.start, o.end)
+            change { $0.images.append(c) }; selectNone(); selectedImage = c.id
+            Toast.shared.show("Picture duplicated"); return
+        }
+        if let id = selectedSticker, let o = p.stickers.first(where: { $0.id == id }) {
+            var c = o; c.id = UUID(); (c.start, c.end) = after(o.start, o.end)
+            change { $0.stickers.append(c) }; selectNone(); selectedSticker = c.id
+            Toast.shared.show("Sticker duplicated"); return
+        }
+        if let id = selectedSound, let o = p.sounds.first(where: { $0.id == id }) {
+            var c = o; c.id = UUID(); c.at = min(o.at + o.duration, max(0, end - 0.1))
+            change { $0.sounds.append(c) }; selectNone(); selectedSound = c.id
+            Toast.shared.show("Sound duplicated"); return
+        }
+        // clips: the picked ones (Shift/⌘-click), else the selected one, else the one under the playhead
+        let ids = pickedSegs.isEmpty ? (target.map { [$0.id] } ?? []) : Array(pickedSegs)
+        let order = p.segments.map(\.id)
+        let chosen = ids.compactMap { id in p.segments.first { $0.id == id && $0.keep } }.sorted { (order.firstIndex(of: $0.id) ?? 0) < (order.firstIndex(of: $1.id) ?? 0) }
+        guard let last = chosen.last, let li = p.segments.firstIndex(where: { $0.id == last.id }) else { Toast.shared.show("Select something on the timeline first"); return }
+        let st = starts()
+        let insertAt = (st[last.id] ?? 0) + length(last)                     // output time where the copies go
+        let added = chosen.reduce(0.0) { $0 + $1.playDuration }
+        var copies: [BTSegment] = [], fx: [BTEffect] = []
+        for s in chosen {
+            var c = s; c.id = UUID(); copies.append(c)
+            for e in p.effects where e.segmentID == s.id { var ce = e; ce.id = UUID(); ce.segmentID = c.id; fx.append(ce) }
+        }
+        change { p in
+            p.segments.insert(contentsOf: copies, at: li + 1)
+            p.effects.append(contentsOf: fx)
+            // text, pictures, stickers and sounds after the copies move over with the video
+            for i in p.texts.indices where p.texts[i].start >= insertAt - 0.001 { p.texts[i].start += added; p.texts[i].end += added }
+            for i in p.images.indices where p.images[i].start >= insertAt - 0.001 { p.images[i].start += added; p.images[i].end += added }
+            for i in p.stickers.indices where p.stickers[i].start >= insertAt - 0.001 { p.stickers[i].start += added; p.stickers[i].end += added }
+            for i in p.sounds.indices where p.sounds[i].at >= insertAt - 0.001 { p.sounds[i].at += added }
+        }
+        selectNone()
+        if copies.count == 1 { selectedSeg = copies[0].id } else { pickedSegs = Set(copies.map(\.id)) }
+        Toast.shared.show(copies.count == 1 ? "Clip duplicated · the copy is right after it" : "\(copies.count) clips duplicated")
+    }
+
     // MARK: Save to my clips
 
     /// The clips "Save to my clips" starts with: the ones you picked (Shift/⌘-click), else the selected one, else all kept clips.

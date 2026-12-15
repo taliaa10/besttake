@@ -4486,6 +4486,7 @@ function layoutTlPad() {
 })();
 
 $('#flipBtn').onclick = flipClips;
+$('#dupBtn').onclick = () => duplicateSelected();
 
 /* Demo editor: opens the editor on a small built-in sample video, so you can try the buttons
    anywhere (like on your phone) without importing anything. It never shows in your lists. */
@@ -4826,7 +4827,68 @@ const PZ = { z: 1, x: 0, y: 0 };
   }
   btn.onclick = () => open('add');
   const rb = $('#replaceClip'); if (rb) rb.onclick = () => open('replace');
+  // Duplicate (⌘D) on a clip of a text post: rebuilt with the clip twice
+  window.btDupClip = async (t) => {
+    if (!canExport()) { toast('Duplicating clips works in the BestTake Mac app (or Chrome).'); return; }
+    if (Player.isPlaying()) Player.pause();
+    const id = P.id;
+    exportCancel = false;
+    $('#bxLog').textContent = ''; $('#bxLog').classList.add('hidden');
+    $('#bxCancel').classList.remove('hidden'); $('#bxClose').classList.add('hidden'); $('#bxDrafts').classList.add('hidden');
+    try {
+      const r = await window.tpDuplicateClip(id, t, (f, label) => bx('Duplicating the clip', label, f));
+      if (bxMin) bxDone('Clip duplicated', 'The copy is right after it'); else { bxRunning = false; $('#bxCancel').classList.add('hidden'); $('#bxClose').classList.remove('hidden'); }
+      $('#batchModal').classList.add('hidden');
+      undoStack.length = 0; redoStack = [];
+      await openEditor(id);
+      video.currentTime = r.at + 0.01;
+      toast('Clip duplicated · the copy is right after it');
+    } catch (e) {
+      if (String(e.message) === 'cancelled') { bxRunning = false; $('#bxCancel').classList.add('hidden'); $('#bxClose').classList.remove('hidden'); $('#batchModal').classList.add('hidden'); if (bxMin) bxDone('Cancelled', 'Nothing was changed'); return; }
+      console.error(e); bxDone('Couldn’t duplicate the clip', String(e.message || e));
+    }
+  };
 })();
+
+/* ---- Duplicate (⌘D): copies of the selected text, stickers, pictures and sounds go right after the originals;
+   a selected clip of a text post is stitched in twice (its edits come along, its text doesn't) ---- */
+function duplicateSelected() {
+  if (!P) return;
+  const items = msel.length ? msel.slice() : (sel ? [{ type: sel.type, id: sel.id }] : []);
+  if (!items.length) { toast('Select something on the timeline first'); return; }
+  const ovs = items.filter(m => m.type === 'ov').map(m => P.overlays.find(o => o.id === m.id)).filter(Boolean);
+  const snds = items.filter(m => m.type === 'snd').map(m => (P.sounds || []).find(x => x.id === m.id)).filter(Boolean);
+  const segs = items.filter(m => m.type === 'seg').map(m => P.segments.find(g => g.id === m.id)).filter(g => g && g.keep);
+  if (ovs.length || snds.length) {
+    const end = outTime(P.duration || video.duration || 0) || keptTotal();
+    const made = [];
+    mutate(() => {
+      for (const o of ovs) {
+        const a = outTime(o.start), b = outTime(o.end), len = Math.max(0.1, b - a);
+        const na = Math.min(b, Math.max(0, end - 0.1)), nb = Math.min(end, na + len);
+        const c = JSON.parse(JSON.stringify(o)); c.id = uid(); c.start = +srcTime(na).toFixed(3); c.end = +srcTime(nb).toFixed(3);
+        if (c.end - c.start < 0.05) c.end = +(c.start + 0.05).toFixed(3);
+        P.overlays.push(c); made.push({ type: 'ov', id: c.id });
+      }
+      for (const x of snds) {
+        const a = outTime(x.at), na = Math.min(a + (+x.dur || 1), Math.max(0, end - 0.1));
+        const c = JSON.parse(JSON.stringify(x)); c.id = uid(); c.at = +srcTime(na).toFixed(3);
+        P.sounds.push(c); made.push({ type: 'snd', id: c.id });
+      }
+    });
+    msel = made.length > 1 ? made : []; sel = made.length === 1 ? { ...made[0] } : null;
+    renderAll();
+    toast(`Duplicated ${made.length} item${made.length > 1 ? 's' : ''} · the copies are right after the originals`);
+    if (!segs.length) return;
+  }
+  if (segs.length) {
+    if (!(P.kind === 'textpost' && Array.isArray(P.sources) && P.sources.length && window.btDupClip)) { toast('Duplicating clips works on text posts. Text, stickers, pictures and sounds duplicate anywhere.'); return; }
+    const src = new Set(segs.map(g => P.sources.findIndex(s => (g.start + g.end) / 2 >= s.from && (g.start + g.end) / 2 < s.to)));
+    if (src.size > 1) toast('Duplicating one clip at a time: the first one you picked', 3000);
+    const g = segs.sort(byOrder)[0];
+    window.btDupClip((g.start + g.end) / 2);
+  }
+}
 
 /* =========================================================
    KEYBOARD SHORTCUTS: one list drives the keys, the hover tips and the ? sheet
@@ -4862,6 +4924,7 @@ const SHORTCUTS = (() => {
     ['Add', 'T', 'Add text', (e) => e.code === 'KeyT', click('#addText'), '#addText'],
     ['Add', 'I', 'Add a picture', (e) => e.code === 'KeyI', () => $('#addImage').click(), () => $('#addImage') && $('#addImage').closest('label')],
     ['Add', 'K', 'Add an animated sticker', (e) => e.code === 'KeyK', click('#addSticker'), '#addSticker'],
+    ['Edit', '⌘D', 'Duplicate what’s selected (text, stickers, pictures, sounds, or a text-post clip)', (e) => e.code === 'KeyD' && (e.metaKey || e.ctrlKey) && !e.shiftKey, () => duplicateSelected(), '#dupBtn'],
     ['Add', '⇧S', 'Save the selected clips (with your edits, no text) to your clip library', (e) => e.code === 'KeyS' && e.shiftKey && !e.metaKey && !e.ctrlKey, () => { if (window.btSaveToClips) window.btSaveToClips(); }, '#saveClipBtn'],
     ['Add', 'C', 'Add a clip from any section (text posts)', (e) => e.code === 'KeyC' && !e.shiftKey, () => { const b = $('#addClip'); if (b && !b.classList.contains('hidden')) b.click(); else toast('Adding clips works on text posts'); }, '#addClip'],
     ['Add', '⇧C', 'Replace the selected clip with one from any section (text posts)', (e) => e.code === 'KeyC' && e.shiftKey, () => { const b = $('#replaceClip'); if (b && !b.classList.contains('hidden')) b.click(); else toast('Replacing clips works on text posts'); }, '#replaceClip'],
