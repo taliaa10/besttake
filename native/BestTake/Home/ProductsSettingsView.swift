@@ -48,6 +48,7 @@ struct ProductsSettingsView: View {
                     + (AIService.appleAvailable ? "" : " Apple Intelligence isn't available on this device.")
                  : aiStatus)
                 .font(BT.font(12)).foregroundStyle(aiStatus.contains("✓") ? BT.green : BT.muted)
+            WhisperRow()
         }
     }
 
@@ -87,6 +88,7 @@ struct ProductsSettingsView: View {
                     }
                     }
                     }
+                    brandTags
                     Rectangle().fill(BT.border).frame(height: 1)
                     videoQuality
                     addForm
@@ -127,7 +129,6 @@ struct ProductsSettingsView: View {
                         Text("Takes the FirstTake phone app saves there come in on their own every 30 seconds, then move to Imported.").font(BT.font(12)).foregroundStyle(BT.muted)
                     }
                     #endif
-                    brandTags
                     learningBox
                     VStack(alignment: .leading, spacing: 8) {
                         Eyebrow("Button names to pick from")
@@ -381,4 +382,55 @@ struct CSVDoc: FileDocument {
     init(text: String) { self.text = text }
     init(configuration: ReadConfiguration) throws { text = String(data: configuration.file.regularFileContents ?? Data(), encoding: .utf8) ?? "" }
     func fileWrapper(configuration: WriteConfiguration) throws -> FileWrapper { FileWrapper(regularFileWithContents: Data(text.utf8)) }
+}
+
+/// Speech-to-text status: is Whisper on this device yet?
+struct WhisperRow: View {
+    @ObservedObject var ws = WhisperStatus.shared
+    var body: some View {
+        VStack(alignment: .leading, spacing: 6) {
+            HStack(spacing: 8) {
+                Text("Speech-to-text").font(BT.font(13, .semibold))
+                Spacer()
+                switch ws.state {
+                case .ready:
+                    Text("Whisper ready ✓").font(BT.font(12, .semibold)).foregroundStyle(BT.green)
+                case .downloading(let f):
+                    Text("Downloading Whisper… \(Int((f * 100).rounded()))%").font(BT.font(12)).foregroundStyle(BT.text)
+                case .preparing where !ws.idle:
+                    HStack(spacing: 6) { ProgressView().controlSize(.mini); Text("Getting Whisper ready…").font(BT.font(12)) }
+                case .preparing:
+                    Button("Load Whisper") { start() }.buttonStyle(BTButtonStyle(small: true))
+                case .notDownloaded:
+                    Button("Download Whisper") { start() }.buttonStyle(BTButtonStyle(kind: .primary, small: true))
+                case .failed:
+                    Button("Try again") { start() }.buttonStyle(BTButtonStyle(small: true))
+                }
+            }
+            if case .downloading(let f) = ws.state {
+                GeometryReader { g in
+                    ZStack(alignment: .leading) {
+                        Capsule().fill(BT.surface2)
+                        Capsule().fill(BT.accent).frame(width: max(4, g.size.width * f))
+                    }
+                }
+                .frame(height: 5)
+            }
+            Text(note).font(BT.font(12)).foregroundStyle(BT.muted).fixedSize(horizontal: false, vertical: true)
+        }
+        .padding(12)
+        .background(RoundedRectangle(cornerRadius: 10).fill(BT.surface.opacity(0.6)))
+        .overlay(RoundedRectangle(cornerRadius: 10).stroke(BT.border))
+    }
+
+    private var note: String {
+        switch ws.state {
+        case .ready: return "Cuts use Whisper on this device: the most accurate words and timings. Free and private."
+        case .downloading: return "One-time download. Keep BestTake open (plugged in is best). Cuts use Apple's speech-to-text until it's done."
+        case .preparing: return ws.idle ? "Downloaded. It loads by itself a few seconds after you open the app." : "First time only: your device gets the model ready. Later it loads in seconds."
+        case .notDownloaded: return "Using Apple's speech-to-text for now. Whisper is more accurate; it downloads once and then works offline."
+        case .failed(let m): return "Couldn't get Whisper ready (\(m)). Cuts use Apple's speech-to-text for now."
+        }
+    }
+    private func start() { Task { await WhisperTranscriber.shared.warmUp() } }
 }

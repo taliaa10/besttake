@@ -1,5 +1,14 @@
 import Foundation
+import SwiftUI
 import WhisperKit
+
+/// What Settings shows about Whisper.
+@MainActor final class WhisperStatus: ObservableObject {
+    static let shared = WhisperStatus()
+    enum State: Equatable { case notDownloaded, downloading(Double), preparing, ready, failed(String) }
+    @Published var state: State = WhisperTranscriber.isDownloaded ? .preparing : .notDownloaded
+    @Published var idle = true    // nothing is happening right now (so "preparing" means "not loaded yet")
+}
 
 /// Whisper speech-to-text on this device (WhisperKit, Core ML): more accurate words and word timings
 /// than Apple's recognizer, which makes every cut decision better. Free and private: the audio never
@@ -21,15 +30,18 @@ actor WhisperTranscriber {
         #endif
     }
 
-    /// Is the model already on this device? (Then loading it is quick and needs no internet.)
-    static var isDownloaded: Bool {
+    /// The downloaded model's folder, if it's on this device.
+    static var localFolder: URL? {
         let name = modelName
-        guard let e = FileManager.default.enumerator(at: modelsDir, includingPropertiesForKeys: nil) else { return false }
-        for case let u as URL in e where u.lastPathComponent == name {
-            return FileManager.default.fileExists(atPath: u.appendingPathComponent("AudioEncoder.mlmodelc").path)
+        guard let e = FileManager.default.enumerator(at: modelsDir, includingPropertiesForKeys: nil) else { return nil }
+        for case let u as URL in e where u.lastPathComponent == name || u.lastPathComponent.hasSuffix(name) {
+            let fm = FileManager.default
+            if ["AudioEncoder.mlmodelc", "TextDecoder.mlmodelc", "MelSpectrogram.mlmodelc"].allSatisfy({ fm.fileExists(atPath: u.appendingPathComponent($0).path) }) { return u }
         }
-        return false
+        return nil
     }
+    /// Is the model already on this device? (Then loading it is quick and needs no internet.)
+    static var isDownloaded: Bool { localFolder != nil }
 
     /// App open: load Whisper in the background so the first video already uses it.
     /// Only when it's already downloaded: the first big download never starts just from opening the app.
@@ -56,18 +68,33 @@ actor WhisperTranscriber {
         if let pipe { return pipe }
         if let loading { return try await loading.value }
         let t = Task { () throws -> WhisperKit in
-            let cfg = WhisperKitConfig(model: Self.modelName, downloadBase: Self.modelsDir,
-                                       verbose: false, logLevel: .error, prewarm: false, load: true, download: true)
-            return try await WhisperKit(cfg)
+            @Sendable func set(_ st: WhisperStatus.State) { Task { @MainActor in WhisperStatus.shared.state = st; WhisperStatus.shared.idle = false } }
+            func download() async throws -> URL {
+                set(.downloading(0))
+                return try await WhisperKit.download(variant: Self.modelName, downloadBase: Self.modelsDir) { p in
+                    set(.downloading(p.fractionCompleted))
+                }
+            }
+            func open(_ folder: URL) async throws -> WhisperKit {
+                set(.preparing)
+                let cfg = WhisperKitConfig(model: Self.modelName, downloadBase: Self.modelsDir, modelFolder: folder.path,
+                                           verbose: false, logLevel: .error, prewarm: false, load: true, download: false)
+                return try await WhisperKit(cfg)
+            }
+            if let f = Self.localFolder, let w = try? await open(f) { return w }
+            return try await open(try await download())   // not here yet, or a half-finished download: get it (finished files are kept)
         }
         loading = t
         do {
             let p = try await t.value
             pipe = p
             loading = nil
+            Task { @MainActor in WhisperStatus.shared.state = .ready; WhisperStatus.shared.idle = true }
             return p
         } catch {
             loading = nil
+            let msg = (error as NSError).localizedDescription
+            Task { @MainActor in WhisperStatus.shared.state = .failed(msg); WhisperStatus.shared.idle = true }
             throw error
         }
     }
