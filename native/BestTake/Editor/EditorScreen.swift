@@ -77,6 +77,7 @@ struct MacEditor: View {
     @State private var showKeys = false
     @State private var picker: ClipPick?
     @State private var pickingImage = false
+    @State private var saveClips = false
     @AppStorage("bt-hover") private var hoverPreview = true   // on by default, remembered (artifact: bt-hover)
     @State private var keyMonitor: Any?
 
@@ -104,6 +105,7 @@ struct MacEditor: View {
         .onAppear { keyMonitor = NSEvent.addLocalMonitorForEvents(matching: .keyDown) { e in handleKey(e) ? nil : e } }
         .onDisappear { if let keyMonitor { NSEvent.removeMonitor(keyMonitor) } }
         .btModal(isPresented: $showKeys) { KeysSheet(close: { showKeys = false }) }
+        .btModal(isPresented: $saveClips, dismissOnTap: false) { SaveClipsSheet(m: m, close: { saveClips = false }) }
         .btModal(item: $picker) { k in
             ClipPickerSheet(title: k == .add ? "Add a clip" : "Replace the clip with…", close: { picker = nil }) { c in k == .add ? m.addClip(c) : m.replaceClip(c) }
                 .environmentObject(library)
@@ -129,6 +131,11 @@ struct MacEditor: View {
                 .help("Blend the sound a little across each cut")
             Button("Report") { report() }.buttonStyle(.plain).font(BT.font(13)).foregroundStyle(BT.accent).underline()
                 .help("Something cut wrong? Save a report for Claude")
+            Button { saveClips = true } label: {
+                Label("Save to my clips", systemImage: "bookmark")
+            }
+            .buttonStyle(BTButtonStyle(small: true))
+            .help("Save clips with your edits (no text) to your clip library: Shift/⌘-click clips on the timeline to pick which")
             Button { m.askRecut() } label: {
                 Label(m.recutting ? "Re-cutting… \(Int(m.recutProgress * 100))%" : "Re-cut", systemImage: "arrow.clockwise")
             }
@@ -447,6 +454,7 @@ struct PhoneEditor: View {
     @State private var tiktokView = false
     @State private var picker: ClipPick?
     @State private var pickingImage = false
+    @State private var saveClips = false
     @State private var fullScreen = false
     @State private var phoneZoom = 1.0
     @State private var editingText: UUID?
@@ -506,6 +514,7 @@ struct PhoneEditor: View {
             tools
         }
         .background(BT.bg.contentShape(Rectangle()).onTapGesture { m.selectNone() })
+        .sheet(isPresented: $saveClips) { SaveClipsSheet(m: m, close: { saveClips = false }).presentationDetents([.large]) }
         .sheet(item: $sheet) { s in
             VStack(spacing: 0) {
                 HStack {
@@ -585,6 +594,7 @@ struct PhoneEditor: View {
                 tool("Frame", "rectangle.portrait", on: sheet == .frame) { sheet = .frame }
                 tool("Transcript", "text.alignleft", on: sheet == .transcript) { sheet = .transcript }
                 tool("Re-cut", "arrow.clockwise") { m.askRecut() }
+                tool("Save clips", "bookmark") { saveClips = true }
                 if m.p.kind == .textPost {
                     tool("Add clip", "plus.rectangle.on.rectangle") { picker = .add }
                     tool("Replace", "rectangle.2.swap") { picker = .replace }

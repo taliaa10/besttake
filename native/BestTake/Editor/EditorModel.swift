@@ -17,6 +17,9 @@ final class EditorModel: ObservableObject {
     @Published var playing = false
     @Published var skipCuts = true
     @Published var selectedSeg: UUID?
+    @Published var pickedSegs: Set<UUID> = []   // Shift/⌘-click on the timeline: several clips (Save to my clips, etc.)
+    @Published var savingClip = false
+    @Published var saveClipProgress: Double = 0
     @Published var selectedText: UUID?
     @Published var selectedImage: UUID?
     @Published var selectedSound: UUID?
@@ -298,7 +301,7 @@ final class EditorModel: ObservableObject {
 
     func deleteSticker(_ id: UUID) { change { $0.stickers.removeAll { $0.id == id } }; selectedSticker = nil }
 
-    func selectNone() { selectedSeg = nil; selectedText = nil; selectedImage = nil; selectedSound = nil; selectedSticker = nil }
+    func selectNone() { pickedSegs = []; selectedSeg = nil; selectedText = nil; selectedImage = nil; selectedSound = nil; selectedSticker = nil }
 
     // MARK: Sounds
 
@@ -474,7 +477,7 @@ final class EditorModel: ObservableObject {
     }
 
     /// The cut, sped-up, flipped, zoomed, 9:16 version of the project, with your sounds mixed in.
-    func makeComposition(forExport: Bool) async throws -> (AVMutableComposition, AVMutableVideoComposition, AVMutableAudioMix) {
+    func makeComposition(forExport: Bool, only: Set<UUID>? = nil, noSounds: Bool = false) async throws -> (AVMutableComposition, AVMutableVideoComposition, AVMutableAudioMix) {
         let comp = AVMutableComposition()
         guard let vt = comp.addMutableTrack(withMediaType: .video, preferredTrackID: kCMPersistentTrackID_Invalid),
               let at = comp.addMutableTrack(withMediaType: .audio, preferredTrackID: kCMPersistentTrackID_Invalid) else { throw CocoaError(.featureUnsupported) }
@@ -485,7 +488,7 @@ final class EditorModel: ObservableObject {
         let voice = AVMutableAudioMixInputParameters(track: at)
         var assets: [String: AVURLAsset] = [:]
         var cursor = CMTime.zero
-        let segs = forExport ? p.segments.filter(\.keep) : shown
+        let segs = forExport ? p.segments.filter { $0.keep && (only == nil || only!.contains($0.id)) } : shown
 
         for s in segs {
             let u = url(for: s)
@@ -542,7 +545,7 @@ final class EditorModel: ObservableObject {
 
         // sounds: their own tracks, with volume, fades, and "lower my voice under it"
         var params = [voice]
-        for snd in p.sounds {
+        for snd in (noSounds ? [] : p.sounds) {
             guard let item = library.soundItem(snd.soundID), let su = library.soundURL(item) else { continue }
             let sa = AVURLAsset(url: su)
             guard let src = try await sa.loadTracks(withMediaType: .audio).first,
@@ -576,6 +579,56 @@ final class EditorModel: ObservableObject {
         let mix = AVMutableAudioMix()
         mix.inputParameters = params
         return (comp, video, mix)
+    }
+
+    // MARK: Save to my clips
+
+    /// The clips "Save to my clips" starts with: the ones you picked (Shift/⌘-click), else the selected one, else all kept clips.
+    var clipsToSave: Set<UUID> {
+        let kept = Set(p.segments.filter(\.keep).map(\.id))
+        let picked = pickedSegs.union(selectedSeg.map { [$0] } ?? []).intersection(kept)
+        return picked.isEmpty ? kept : picked
+    }
+
+    /// Renders those clips exactly as edited (speed, quick actions, flip, cuts, mute), with no text, captions,
+    /// stickers or added sounds, into ONE new clip in the text-post library (artifact: Save to my clips).
+    func saveToClips(_ ids: Set<UUID>, name: String, section: UUID?, product: String?, done: @escaping (Bool) -> Void) {
+        guard !savingClip, !ids.isEmpty else { return }
+        savingClip = true; saveClipProgress = 0
+        player.pause()
+        Task {
+            do {
+                let built = try await makeComposition(forExport: true, only: ids, noSounds: true)
+                let fileName = UUID().uuidString + ".mp4"
+                let tmp = FileManager.default.temporaryDirectory.appendingPathComponent(fileName)
+                try? FileManager.default.removeItem(at: tmp)
+                guard let ex = AVAssetExportSession(asset: built.0, presetName: AVAssetExportPresetHighestQuality) else { throw CocoaError(.featureUnsupported) }
+                ex.outputURL = tmp; ex.outputFileType = .mp4
+                ex.videoComposition = built.1; ex.audioMix = built.2; ex.audioTimePitchAlgorithm = .spectral
+                let timer = Timer.scheduledTimer(withTimeInterval: 0.2, repeats: true) { [weak self] _ in
+                    DispatchQueue.main.async { self?.saveClipProgress = Double(ex.progress) }
+                }
+                await ex.export()
+                timer.invalidate()
+                guard ex.status == .completed else { throw ex.error ?? CocoaError(.fileWriteUnknown) }
+                let dest = library.clipsDir.appendingPathComponent(fileName)
+                try FileManager.default.moveItem(at: tmp, to: dest)
+                let clip = BTLibraryClip(file: fileName, sectionID: section, productKey: product, duration: Library.duration(of: dest), name: String(name.prefix(40)))
+                await MainActor.run {
+                    library.textLib.clips.append(clip)
+                    savingClip = false; pickedSegs = []
+                    let sec = section.flatMap { s in library.textLib.sections.first { $0.id == s }?.name } ?? "Unsorted"
+                    Toast.shared.show("Saved “\(clip.name ?? "clip")” to \(sec). Pick it in Build a post like any clip.")
+                    done(true)
+                }
+            } catch {
+                await MainActor.run {
+                    savingClip = false
+                    Toast.shared.show("Couldn't save the clip: \(error.localizedDescription)")
+                    done(false)
+                }
+            }
+        }
     }
 
     // MARK: Approve · Export

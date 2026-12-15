@@ -938,3 +938,7 @@ table.qi td{color:#ededf2;font-variant-numeric:tabular-nums}
 /* Save to my clips */
 .sc-prog{display:flex;flex-direction:column;gap:6px;margin:8px 0}
 #saveClipModal .cp-row input,#saveClipModal .cp-row select{min-width:0}
+
+/* fast hover tips */
+#fastTip{position:fixed;left:0;top:0;z-index:10000;pointer-events:none;background:#24242B;color:#ECECF1;border:1px solid #34343F;border-radius:6px;padding:5px 8px;font-size:12px;line-height:1.35;max-width:280px;box-shadow:0 4px 14px rgba(0,0,0,.35);opacity:0;transition:opacity .08s}
+#fastTip.on{opacity:1}

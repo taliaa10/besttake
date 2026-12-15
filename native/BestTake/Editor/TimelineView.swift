@@ -325,12 +325,27 @@ struct TimelineView: View {
         return ZStack(alignment: .leading) {
             ForEach(segs, id: \.element.id) { pair in
                 SegmentBlock(s: pair.element, label: label(for: pair.element, pair.offset), start: CGFloat(st[pair.element.id] ?? 0),
-                             pps: pps, height: vidH, selected: m.selectedSeg == pair.element.id,
+                             pps: pps, height: vidH, selected: m.selectedSeg == pair.element.id || m.pickedSegs.contains(pair.element.id),
                              wave: wave(for: pair.element), allMuted: m.p.review.muteAll,
                              fx: m.p.effects.filter { $0.segmentID == pair.element.id }.map(\.kind.name),
                              trim: { a, b in m.trim(pair.element.id, startBy: a, endBy: b) },
                              mute: { m.selectedSeg = pair.element.id; m.toggleMute() }) {
-                    m.selectNone(); m.selectedSeg = pair.element.id
+                    let id = pair.element.id
+                    #if os(macOS)
+                    let multi = !NSEvent.modifierFlags.intersection([.shift, .command]).isEmpty
+                    #else
+                    let multi = false
+                    #endif
+                    if multi {   // Shift/⌘-click: pick several clips
+                        var set = m.pickedSegs
+                        if let cur = m.selectedSeg { set.insert(cur) }
+                        if set.contains(id) { set.remove(id) } else { set.insert(id) }
+                        let keepSel = set
+                        m.selectNone(); m.pickedSegs = keepSel
+                        if keepSel.count > 1 { Toast.shared.show("\(keepSel.count) clips picked · Save to my clips keeps them together") }
+                    } else {
+                        m.selectNone(); m.selectedSeg = id
+                    }
                 }
             }
         }

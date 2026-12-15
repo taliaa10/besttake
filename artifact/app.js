@@ -4704,6 +4704,8 @@ const PZ = { z: 1, x: 0, y: 0 };
     const firstSrc = (P.sources || []).find(x => list[0].start >= x.from - 1e-3 && list[0].start < x.to);
     const srcClip = firstSrc && lib.clips.find(c => 'tp:' + c.id === firstSrc.file);
     sec.value = [st.tpSaveSec, srcClip && srcClip.section].find(v => v && [...sec.options].some(o => o.value === v)) || sec.options[0].value;
+    // added sounds are timed to the whole video, so they only come along when you save all of it
+    $('#scSnd').checked = false; $('#scSnd').closest('label').classList.toggle('hidden', !all);
     const pr = $('#scProd'); pr.innerHTML = '<option value="">No product</option>';
     for (const p of (st.products || [])) { const o = document.createElement('option'); o.value = p.key; o.textContent = p.name; pr.append(o); }
     pr.value = (P.review && P.review.productKey) || (srcClip && srcClip.product) || '';
@@ -5054,4 +5056,31 @@ const CopyVault = (() => {
     paint();
   }
   return { render };
+})();
+
+/* ---- fast hover tips: the browser waits 1–2 s before showing a title tooltip (a page can't change that),
+   so every title becomes our own tip that shows after 0.2 s ---- */
+(function () {
+  const tip = document.createElement('div'); tip.id = 'fastTip'; tip.setAttribute('role', 'tooltip'); document.body.appendChild(tip);
+  let timer = null, cur = null;
+  const hide = () => { clearTimeout(timer); timer = null; cur = null; tip.classList.remove('on'); };
+  function place(el) {
+    const r = el.getBoundingClientRect(), w = tip.offsetWidth, h = tip.offsetHeight, vw = innerWidth, vh = innerHeight;
+    let x = r.left + r.width / 2 - w / 2, y = r.bottom + 6;
+    if (y + h > vh - 4) y = r.top - h - 6;
+    x = Math.max(4, Math.min(vw - w - 4, x));
+    tip.style.left = x + 'px'; tip.style.top = Math.max(4, y) + 'px';
+  }
+  document.addEventListener('pointerover', (e) => {
+    if (e.pointerType && e.pointerType !== 'mouse') return;
+    const el = e.target.closest && e.target.closest('[title],[data-tip]');
+    if (!el || el === cur) return;
+    const t = el.getAttribute('title');
+    if (t) { el.dataset.tip = t; el.removeAttribute('title'); }   // no slow browser tooltip on top of ours
+    if (!el.dataset.tip) return;
+    hide(); cur = el;
+    timer = setTimeout(() => { if (cur !== el || !el.isConnected) return; tip.textContent = el.dataset.tip; tip.classList.add('on'); place(el); }, 200);
+  });
+  document.addEventListener('pointerout', (e) => { if (cur && !(e.relatedTarget && cur.contains(e.relatedTarget))) hide(); });
+  ['pointerdown', 'scroll', 'keydown', 'blur'].forEach(ev => window.addEventListener(ev, hide, true));
 })();

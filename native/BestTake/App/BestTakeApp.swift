@@ -12,6 +12,10 @@ struct BestTakeApp: App {
         #if os(iOS)
         BTAudio.playback()
         #endif
+        #if os(macOS)
+        // hover tips show after 0.25 s instead of macOS's default wait of about a second and a half
+        UserDefaults.standard.set(250, forKey: "NSInitialToolTipDelay")
+        #endif
         // get Whisper ready a few seconds after opening, so the first video already uses it
         Task.detached(priority: .utility) {
             try? await Task.sleep(for: .seconds(3))
