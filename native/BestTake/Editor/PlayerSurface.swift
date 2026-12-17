@@ -56,6 +56,8 @@ struct PreviewStage: View {
                 PlayerSurface(player: m.player)
                     .contentShape(Rectangle())
                     .onTapGesture { m.selectNone(); m.togglePlay() }   // click the video: play / pause
+                    // a text, picture or sticker is selected and on screen: drag anywhere on the video to move it
+                    .gesture(DragGesture(minimumDistance: 3).onEnded { g in moveSelected(dx: g.translation.width / w, dy: g.translation.height / h) })
                 ForEach(m.p.texts.filter { m.shownTime >= $0.start && m.shownTime <= $0.end }) { t in
                     let it = TextDraw.item(t)
                     let r = TextDraw.bounds(it, W: w, H: h)
@@ -118,6 +120,20 @@ struct PreviewStage: View {
                 }
             }   // TikTok's buttons sit on the phone's screen edges
             .clipped()
+        }
+    }
+}
+
+extension PreviewStage {
+    /// Move whichever text, picture or sticker is selected (if it's showing right now) by a fraction of the frame.
+    func moveSelected(dx: Double, dy: Double) {
+        let t = m.shownTime
+        if let id = m.selectedText, let o = m.p.texts.first(where: { $0.id == id }), t >= o.start, t <= o.end {
+            m.updateText(id) { $0.x = min(0.95, max(0.05, o.x + dx)); $0.y = min(0.95, max(0.05, o.y + dy)) }
+        } else if let id = m.selectedImage, let o = m.p.images.first(where: { $0.id == id }), t >= o.start, t <= o.end {
+            m.updateImage(id) { $0.x = min(0.98, max(0.02, o.x + dx)); $0.y = min(0.98, max(0.02, o.y + dy)) }
+        } else if let id = m.selectedSticker, let o = m.p.stickers.first(where: { $0.id == id }), t >= o.start, t <= o.end {
+            m.updateSticker(id) { $0.x = min(0.98, max(0.02, o.x + dx)); $0.y = min(0.98, max(0.02, o.y + dy)) }
         }
     }
 }

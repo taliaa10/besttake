@@ -2326,7 +2326,8 @@ canvas.addEventListener('pointermove', (e) => {
   if (rotHandleAt(x, y)) { canvas.style.cursor = 'grab'; return; }
   const c = cornerAt(x, y);
   if (c) { canvas.style.cursor = c.i === 0 || c.i === 3 ? 'nwse-resize' : 'nesw-resize'; return; }
-  canvas.style.cursor = drawn.some(d => x >= d.box[0] && x <= d.box[0] + d.box[2] && y >= d.box[1] && y <= d.box[1] + d.box[3]) ? 'move' : 'default';
+  const selOn = sel && sel.type === 'ov' && drawn.some(z => z.kind === 'ov' && z.id === sel.id);
+  canvas.style.cursor = selOn || drawn.some(d => x >= d.box[0] && x <= d.box[0] + d.box[2] && y >= d.box[1] && y <= d.box[1] + d.box[3]) ? 'move' : 'default';
 });
 // pinch (or ⌘/Ctrl + scroll) on the SELECTED text, picture or sticker = resize it, like the Size slider.
 // Anywhere else it still zooms the player.
@@ -2389,7 +2390,11 @@ canvas.addEventListener('pointerdown', (e) => {
     window.addEventListener('pointermove', move); window.addEventListener('pointerup', up);
     return;
   }
-  const hit = [...drawn].reverse().find(d => x >= d.box[0] && x <= d.box[0] + d.box[2] && y >= d.box[1] && y <= d.box[1] + d.box[3]);
+  let hit = [...drawn].reverse().find(d => x >= d.box[0] && x <= d.box[0] + d.box[2] && y >= d.box[1] && y <= d.box[1] + d.box[3]);
+  // a text/picture/sticker is selected and on screen: drag anywhere on the video to move it.
+  // A plain click on empty space still deselects and plays/pauses.
+  let loose = false;
+  if (!hit && sel && sel.type === 'ov') { hit = drawn.find(z => z.kind === 'ov' && z.id === sel.id); loose = !!hit; }
   if (!hit) { if (sel && sel.type !== 'seg') { sel = null; renderAll(); } togglePlay(); return; }
   sel = hit.kind === 'ov' ? { type: 'ov', id: hit.id } : { type: 'cap' };
   const target = hit.kind === 'ov' ? P.overlays.find(o => o.id === hit.id) : null;
@@ -2411,6 +2416,7 @@ canvas.addEventListener('pointerdown', (e) => {
     window.removeEventListener('pointermove', move); window.removeEventListener('pointerup', up);
     canvas.style.cursor = 'default'; showGuides(null, null);
     if (!moved) undoStack.pop(); else scheduleSave();
+    if (loose && !moved) { sel = null; renderAll(); togglePlay(); return; }
     renderPanel(); renderTimeline(); draw();
   };
   window.addEventListener('pointermove', move); window.addEventListener('pointerup', up);
