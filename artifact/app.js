@@ -1003,6 +1003,8 @@ const okey = (s) => (s.ord != null ? s.ord : s.start);
 const byOrder = (a, b) => (okey(a) - okey(b)) || (a.start - b.start);
 const hasOrder = () => P.segments.some(s => s.ord != null);
 const orderedKept = () => P.segments.filter(s => s.keep).sort(byOrder);
+// the first clip on the TIMELINE (a moved or added clip can come before the first one recorded)
+const firstOnTimeline = (p = P) => p.segments.filter(s => s.keep).sort(byOrder)[0];
 function outTime(t) {
   if (hasOrder()) {
     const ks = orderedKept();
@@ -1380,7 +1382,7 @@ async function openEditor(id) {
   Player.pause();
   video.src = videoUrl; video2.src = videoUrl; showEl(video);
 
-  video.currentTime = (P.segments.find(s => s.keep) || { start: 0 }).start;
+  video.currentTime = (firstOnTimeline() || { start: 0 }).start;
   $('#zoom').value = 1;
   P.overlays.filter(o => o.type === 'image').forEach(o => loadImg(o.src));
   requestAnimationFrame(() => { fitZoom(); renderAll(); });
@@ -2566,7 +2568,7 @@ const Player = (() => {
     clearTimeout(timer); clearTimeout(edgeT); edgeFor = -1;
     if ($('#skipCuts').checked) {
       const sg = segAt(t);
-      const firstKeep = P.segments.find(x => x.keep);
+      const firstKeep = firstOnTimeline();
       if (outTime(t) >= keptTotal() - 0.15) t = firstKeep ? firstKeep.start : 0;   // at the end: play from the top
       else if (!sg.keep) { const nk = nextKeep(t) || firstKeep; if (nk) t = nk.start; }
       pcs = []; let o = 0;
@@ -2764,7 +2766,7 @@ window.addEventListener('keydown', (e) => {
   if (e.code === 'Space') { e.preventDefault(); togglePlay(); }
   else if ((e.key === 'h' || e.key === 'H') && !mod) {
     e.preventDefault();
-    const first = P.segments.find(x => x.keep);
+    const first = firstOnTimeline();
     const t = first ? first.start : 0;
     if (Player.isPlaying()) Player.restart(t); else seek(t);
     $('#tlScroll').scrollLeft = 0;
@@ -4471,7 +4473,7 @@ function coverFrame(file, t, flip) {
 }
 async function refreshCover(p, force) {
   if (!p || !Array.isArray(p.segments)) return false;
-  const first = p.segments.find(s => s.keep); if (!first) return false;
+  const first = firstOnTimeline(p); if (!first) return false;
   const at = +(first.start + 0.05).toFixed(3), key = at + (first.flip ? 'f' : '');
   if (!force && p.coverKey === key) return false;
   if (!force && p.coverKey == null && first.start < 0.06 && !first.flip) { p.coverKey = key; return false; }   // untouched post: its cover is already the first frame

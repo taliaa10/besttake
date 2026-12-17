@@ -4,6 +4,7 @@
 ⬜ = not built yet · ✅ = done · — = not needed (web only)
 
 ## Feature log (newest first)
+- 2026-12-17: Fix: H (go to start), play-from-the-top and the cover frame use the first clip ON THE TIMELINE, so an added/moved clip at the front counts. Native already uses timeline 0:00.
 - 2026-12-17: Double-click a text/sticker/picture end snaps to the clip it sits on *on the timeline* (works after moving clips). Native: added the same double-click snap (Mac + iPhone).
 - 2026-12-15 · Set product for many videos now uses the same searchable product picker as Post details (search by name/brand/product ID, paste a TikTok Shop link, recent & most used first, No product). Web: picker extracted into productPicker() and shared. Native: ProductPicker reused. ✅ Mac / ✅ iPhone (code)
 - 2026-12-15 · Home / All videos: drag a box over videos (or ⌘-click / Select) and Set product for all of them at once; also delete. Web + native. ✅ Mac / ✅ iPhone (code; iPhone build pending)
