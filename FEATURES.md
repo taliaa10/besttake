@@ -4,6 +4,7 @@
 ⬜ = not built yet · ✅ = done · — = not needed (web only)
 
 ## Feature log (newest first)
+- 2026-12-17: Double-click a text/sticker/picture end snaps to the clip it sits on *on the timeline* (works after moving clips). Native: added the same double-click snap (Mac + iPhone).
 - 2026-12-15 · Set product for many videos now uses the same searchable product picker as Post details (search by name/brand/product ID, paste a TikTok Shop link, recent & most used first, No product). Web: picker extracted into productPicker() and shared. Native: ProductPicker reused. ✅ Mac / ✅ iPhone (code)
 - 2026-12-15 · Home / All videos: drag a box over videos (or ⌘-click / Select) and Set product for all of them at once; also delete. Web + native. ✅ Mac / ✅ iPhone (code; iPhone build pending)
 - 2026-12-15 · Artifact fix: the desktop (FFmpeg) export also places text/stickers by timeline position after clips are moved (the earlier fix only covered the browser export).

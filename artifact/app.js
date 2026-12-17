@@ -2072,21 +2072,26 @@ function showSnap(t) {
 // (already there? it goes on to the next clip's edge)
 let ovEdgeClick = { k: '', t: 0 };
 function ovSnapEdge(o, mode) {
-  const keep = P.segments.filter(s => s.keep).sort((x, y) => x.start - y.start);
-  if (!keep.length) return false;
+  // clips in TIMELINE order (where you moved them), with their start/end in finished-video time
+  const ks = orderedKept();
+  if (!ks.length) return false;
+  const edges = []; let acc = 0;
+  for (const g of ks) { const len = (g.end - g.start) / spd(g); edges.push([acc, acc + len]); acc += len; }
+  const a = outTime(o.start), b = outTime(o.end);
   if (mode === 'r') {
-    let i = keep.findIndex(s => o.end - 0.01 >= s.start && o.end - 0.01 < s.end); if (i < 0) i = keep.findIndex(s => s.start >= o.end - 0.01);
+    let i = edges.findIndex(([s0, e0]) => b - 0.01 >= s0 && b - 0.01 < e0); if (i < 0) i = edges.findIndex(([s0]) => s0 >= b - 0.01);
     if (i < 0) return false;
-    if (Math.abs(keep[i].end - o.end) < 0.02 && i + 1 < keep.length) i++;
-    o.end = keep[i].end;
+    if (Math.abs(edges[i][1] - b) < 0.02 && i + 1 < edges.length) i++;
+    const nb = Math.max(edges[i][1], a + 0.2);
+    o.end = +srcTime(Math.min(acc, nb) - 0.001).toFixed(4);
   } else {
-    let i = -1; keep.forEach((s, k) => { if (o.start + 0.01 >= s.start && o.start + 0.01 < s.end) i = k; });
-    if (i < 0) { for (let k = keep.length - 1; k >= 0; k--) if (keep[k].end <= o.start + 0.01) { i = k; break; } }
+    let i = -1; edges.forEach(([s0, e0], k) => { if (a + 0.01 >= s0 && a + 0.01 < e0) i = k; });
+    if (i < 0) { for (let k = edges.length - 1; k >= 0; k--) if (edges[k][1] <= a + 0.01) { i = k; break; } }
     if (i < 0) return false;
-    if (Math.abs(keep[i].start - o.start) < 0.02 && i > 0) i--;
-    o.start = keep[i].start;
+    if (Math.abs(edges[i][0] - a) < 0.02 && i > 0) i--;
+    const na = Math.min(edges[i][0], b - 0.2);
+    o.start = +srcTime(Math.max(0, na)).toFixed(4);
   }
-  if (o.end - o.start < 0.2) o.end = o.start + 0.2;
   return true;
 }
 function ovDrag(e, o, mode) {

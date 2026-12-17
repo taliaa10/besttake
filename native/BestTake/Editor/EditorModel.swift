@@ -597,6 +597,27 @@ final class EditorModel: ObservableObject {
         return (comp, video, mix)
     }
 
+    // MARK: Snap an overlay's end to its clip (double-click an end on the timeline)
+
+    /// Text, pictures and stickers sit in timeline time, and the clips' edges come from their order on the
+    /// timeline (wherever you moved them), so this always lands on the clip you see it on.
+    /// Already on that edge? It goes on to the next clip's edge (artifact: ovSnapEdge).
+    func snapEdge(_ start: inout Double, _ end: inout Double, left: Bool) {
+        let st = starts()
+        let edges = shown.filter(\.keep).map { s -> (Double, Double) in let a = st[s.id] ?? 0; return (a, a + length(s)) }.sorted { $0.0 < $1.0 }
+        guard !edges.isEmpty else { return }
+        if left {
+            guard var k = edges.lastIndex(where: { start + 0.01 >= $0.0 && start + 0.01 < $0.1 })
+                    ?? edges.lastIndex(where: { $0.1 <= start + 0.01 }) else { return }
+            if abs(edges[k].0 - start) < 0.02 && k > 0 { k -= 1 }
+            start = max(0, min(edges[k].0, end - 0.2))
+        } else {
+            guard var k = edges.firstIndex(where: { end - 0.01 >= $0.0 && end - 0.01 < $0.1 }) ?? edges.firstIndex(where: { $0.0 >= end - 0.01 }) else { return }
+            if abs(edges[k].1 - end) < 0.02 && k + 1 < edges.count { k += 1 }
+            end = max(edges[k].1, start + 0.2)
+        }
+    }
+
     // MARK: Duplicate (⌘D)
 
     /// Copies of what's selected go right after the originals (artifact: duplicateSelected).

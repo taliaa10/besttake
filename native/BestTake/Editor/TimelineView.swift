@@ -259,7 +259,8 @@ struct TimelineView: View {
             ForEach(row) { t in
                 OverlayBlock(label: t.text.components(separatedBy: "\n").first ?? "", start: t.start, end: t.end, pps: pps, height: ovH,
                              fill: Color(hex: 0x5C2F40), selected: m.selectedText == t.id,
-                             retime: { a, b in m.updateText(t.id) { $0.start = max(0, $0.start + a); $0.end = max($0.start + 0.1, $0.end + b) } }) {
+                             retime: { a, b in m.updateText(t.id) { $0.start = max(0, $0.start + a); $0.end = max($0.start + 0.1, $0.end + b) } },
+                             snapEdge: { left in m.updateText(t.id) { m.snapEdge(&$0.start, &$0.end, left: left) } }) {
                     m.selectNone(); m.selectedText = t.id
                 }
             }
@@ -275,13 +276,15 @@ struct TimelineView: View {
                 if i.sticker != nil {
                     OverlayBlock(label: i.sticker ?? "", start: i.start, end: i.end, pps: pps, height: ovH,
                                  fill: Color(hex: 0xB4610F), selected: m.selectedSticker == i.id, textColor: Color(hex: 0xFFF3E0),
-                                 retime: { a, b in m.updateSticker(i.id) { $0.start = max(0, $0.start + a); $0.end = max($0.start + 0.1, $0.end + b) } }) {
+                                 retime: { a, b in m.updateSticker(i.id) { $0.start = max(0, $0.start + a); $0.end = max($0.start + 0.1, $0.end + b) } },
+                                 snapEdge: { left in m.updateSticker(i.id) { m.snapEdge(&$0.start, &$0.end, left: left) } }) {
                         m.selectNone(); m.selectedSticker = i.id
                     }
                 } else {
                     OverlayBlock(label: "Image", start: i.start, end: i.end, pps: pps, height: ovH,
                                  fill: Color(hex: 0x3B2F5C), selected: m.selectedImage == i.id,
-                                 retime: { a, b in m.updateImage(i.id) { $0.start = max(0, $0.start + a); $0.end = max($0.start + 0.1, $0.end + b) } }) {
+                                 retime: { a, b in m.updateImage(i.id) { $0.start = max(0, $0.start + a); $0.end = max($0.start + 0.1, $0.end + b) } },
+                                 snapEdge: { left in m.updateImage(i.id) { m.snapEdge(&$0.start, &$0.end, left: left) } }) {
                         m.selectNone(); m.selectedImage = i.id
                     }
                 }
@@ -435,6 +438,8 @@ struct OverlayBlock: View {
     var selColor: Color = .white
     var handles = true
     var retime: (Double, Double) -> Void = { _, _ in }
+    /// double-click an end: snap it to the edge of the clip it sits on (true = the start)
+    var snapEdge: ((Bool) -> Void)? = nil
     let tap: () -> Void
     @State private var dl: CGFloat = 0
     @State private var dr: CGFloat = 0
@@ -449,8 +454,8 @@ struct OverlayBlock: View {
             .overlay { if let border { RoundedRectangle(cornerRadius: 6).strokeBorder(border, lineWidth: 1) } }
             .overlay(RoundedRectangle(cornerRadius: 6).stroke(selected ? selColor : Color.clear, lineWidth: 2))
             .clipShape(Rectangle().offset(x: -3, y: -3).size(width: 9999, height: height + 6))
-            .overlay(alignment: .leading) { if handles { edge { dl = $0 } done: { retime(Double($0 / pps), 0); dl = 0 } } }
-            .overlay(alignment: .trailing) { if handles { edge { dr = $0 } done: { retime(0, Double($0 / pps)); dr = 0 } } }
+            .overlay(alignment: .leading) { if handles { edge(left: true) { dl = $0 } done: { retime(Double($0 / pps), 0); dl = 0 } } }
+            .overlay(alignment: .trailing) { if handles { edge(left: false) { dr = $0 } done: { retime(0, Double($0 / pps)); dr = 0 } } }
             .offset(x: CGFloat(start) * pps + dl + dm)
             .onTapGesture { if TimelineGate.ok { tap() } }
             .gesture(DragGesture(minimumDistance: 3).onChanged { g in dm = TimelineGate.ok ? g.translation.width : 0 }.onEnded { g in
@@ -460,8 +465,10 @@ struct OverlayBlock: View {
             })
     }
 
-    private func edge(_ moving: @escaping (CGFloat) -> Void, done: @escaping (CGFloat) -> Void) -> some View {
+    private func edge(left: Bool, _ moving: @escaping (CGFloat) -> Void, done: @escaping (CGFloat) -> Void) -> some View {
         Rectangle().fill(Color.white.opacity(0.001)).frame(width: 8)
+            .onTapGesture(count: 2) { if TimelineGate.ok { tap(); snapEdge?(left) } }
+            .help(left ? "Drag to change when it starts · double-click to snap to the clip's start" : "Drag to change when it ends · double-click to snap to the clip's end")
             .gesture(DragGesture(minimumDistance: 1).onChanged { moving(TimelineGate.ok ? $0.translation.width : 0) }.onEnded { g in
                 if TimelineGate.ok { done(g.translation.width) } else { moving(0); done(0) }
             })
