@@ -2428,26 +2428,33 @@ canvas.addEventListener('pointerdown', (e) => {
 /* Click a text that's already selected (or double-click one) on the video: type right there.
    Enter = done, Shift+Enter = new line, Esc = undo the typing. */
 function editTextInline(o, box) {
+  // An invisible text box laid exactly over the text: same font, size, line height and wrap width,
+  // so the text keeps its look (the video keeps drawing it) and you only see the cursor + selection.
   const old = document.getElementById('inlineText'); if (old) old.blur();
-  const r = canvas.getBoundingClientRect(), dpr = canvas.width / r.width;
-  const lines = Math.max(1, String(o.text || '').split('\n').length);
-  const fs = clamp(box[3] / dpr / lines * 0.78, 11, 60);
+  const r = canvas.getBoundingClientRect();
+  const sc = o.scale && Math.abs(o.scale - 1) > 0.001 ? o.scale : 1;
+  const fs = (o.size || 64) * r.width / 1080 * sc, lh = fs * 1.16, wrapW = r.width * 0.84 * sc;
   const ta = document.createElement('textarea');
-  ta.id = 'inlineText'; ta.value = o.text || ''; ta.spellcheck = true;
+  ta.id = 'inlineText'; ta.value = o.text || ''; ta.spellcheck = false;
   Object.assign(ta.style, {
     position: 'fixed', zIndex: 9999, resize: 'none', overflow: 'hidden', textAlign: 'center',
-    font: `700 ${fs}px ${FONT}`, lineHeight: '1.2', color: '#fff', background: 'rgba(0,0,0,.72)',
-    border: '1.5px solid var(--accent, #ff3b7f)', borderRadius: '6px', padding: '4px 8px', outline: 'none', boxSizing: 'border-box',
+    font: `${o.weight || 500} ${fs}px ${FONT}`, letterSpacing: `${(-0.01 * fs).toFixed(2)}px`, lineHeight: lh + 'px',
+    color: 'transparent', caretColor: o.style === 'box' || o.style === 'soft' ? (o.color || '#111') : '#ff3b7f',
+    background: 'transparent', border: 'none', padding: '0', margin: '0', outline: 'none', boxSizing: 'content-box',
+    width: wrapW + 'px', transformOrigin: 'center center', transform: `rotate(${o.rot || 0}deg)`,
+    textTransform: o.upper ? 'uppercase' : 'none', whiteSpace: 'pre-wrap', overflowWrap: 'break-word',
   });
+  if (!document.getElementById('inlineTextCss')) {
+    const st = document.createElement('style'); st.id = 'inlineTextCss';
+    st.textContent = '#inlineText::selection{background:rgba(255,59,127,.35);color:transparent}';
+    document.head.appendChild(st);
+  }
   document.body.appendChild(ta);
-  const cx = r.left + (box[0] + box[2] / 2) / dpr, cy = r.top + (box[1] + box[3] / 2) / dpr;
+  const cx = r.left + o.x * r.width, cy = r.top + o.y * r.height;
   const fit = () => {
-    ta.style.width = '10px'; ta.style.height = '10px';
-    const w = clamp(Math.max(box[2] / dpr + 20, ta.scrollWidth + 4), 60, r.width - 8);
-    ta.style.width = w + 'px'; ta.style.height = '10px';
-    const h = ta.scrollHeight + 2; ta.style.height = h + 'px';
-    ta.style.left = clamp(cx - w / 2, r.left + 4, r.right - w - 4) + 'px';
-    ta.style.top = clamp(cy - h / 2, r.top + 4, r.bottom - h - 4) + 'px';
+    ta.style.height = lh + 'px';
+    const h = Math.max(lh, ta.scrollHeight); ta.style.height = h + 'px';
+    ta.style.left = (cx - wrapW / 2) + 'px'; ta.style.top = (cy - h / 2) + 'px';
   };
   pushHistory();
   const before = o.text;
@@ -2466,7 +2473,7 @@ function editTextInline(o, box) {
   });
   ta.addEventListener('blur', () => finish(true));
   ta.addEventListener('pointerdown', (e) => e.stopPropagation());
-  fit(); ta.focus(); ta.select();
+  fit(); ta.focus(); ta.setSelectionRange(ta.value.length, ta.value.length);
 }
 canvas.addEventListener('dblclick', (e) => {
   if (!P || document.getElementById('inlineText')) return;

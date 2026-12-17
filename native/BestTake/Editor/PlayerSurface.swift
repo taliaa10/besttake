@@ -63,7 +63,7 @@ struct PreviewStage: View {
                     // a text, picture or sticker is selected and on screen: drag anywhere on the video to move it
                     .gesture(DragGesture(minimumDistance: 3).onEnded { g in moveSelected(dx: g.translation.width / w, dy: g.translation.height / h) })
                 ForEach(m.p.texts.filter { m.shownTime >= $0.start && m.shownTime <= $0.end }) { t in
-                    let it = TextDraw.item(t)
+                    let it = TextDraw.item(editing == t.id ? { var c = t; c.text = draft; return c }() : t)   // shows your typing live
                     let r = TextDraw.bounds(it, W: w, H: h)
                     TextItemView(item: it, w: w, h: h)
                     Color.white.opacity(0.001)
@@ -101,18 +101,18 @@ struct PreviewStage: View {
                         })
                 }
                 if let id = editing, let t = m.p.texts.first(where: { $0.id == id }) {
-                    let r = TextDraw.bounds(TextDraw.item(t), W: w, H: h)
-                    let lines = CGFloat(max(1, t.text.components(separatedBy: "\n").count))
+                    let fs = CGFloat(t.px) * w / 1080
+                    // invisible box laid over the text: the text keeps its look, you only see the cursor
                     TextField("", text: $draft, axis: .vertical)
                         .textFieldStyle(.plain)
-                        .font(BT.font(min(60, max(11, r.height / lines * 0.78)), .bold))
-                        .foregroundStyle(.white).multilineTextAlignment(.center)
+                        .font(Font(BTFonts.ctFont(max(1, fs))))
+                        .foregroundStyle(Color.clear).tint(t.style == "box" || t.style == "soft" ? Color(hex: 0x111114) : BT.accent)
+                        .multilineTextAlignment(.center)
+                        .lineSpacing(fs * 0.16)
                         .focused($typing)
-                        .padding(.horizontal, 8).padding(.vertical, 4)
-                        .frame(width: min(w - 8, max(r.width + 20, 120)))
-                        .background(RoundedRectangle(cornerRadius: 6).fill(Color.black.opacity(0.72)))
-                        .overlay(RoundedRectangle(cornerRadius: 6).stroke(BT.accent, lineWidth: 1.5))
-                        .position(x: min(max(r.midX, 70), w - 70), y: r.midY)
+                        .frame(width: w * 0.84)
+                        .rotationEffect(.degrees(t.rotation))
+                        .position(x: w * CGFloat(t.x), y: h * CGFloat(t.y))
                         .onKeyPress(keys: [.return]) { press in
                             if press.modifiers.contains(.shift) { return .ignored }   // Shift+Return = new line
                             finishEditing(); return .handled
