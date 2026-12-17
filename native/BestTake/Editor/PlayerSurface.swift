@@ -46,6 +46,10 @@ struct PreviewStage: View {
     var tiktokView: Bool
     var zoom: Double = 1
     var fullScreen = false        // the whole 9:16 frame on the phone screen (black bars, never cropped)
+    // click a text that's already selected (or double-click it): type right on the video
+    @State private var editing: UUID?
+    @State private var draft = ""
+    @FocusState private var typing: Bool
 
     var body: some View {
         GeometryReader { geo in
@@ -55,7 +59,7 @@ struct PreviewStage: View {
                 RoundedRectangle(cornerRadius: fullScreen ? 0 : 10).fill(Color.black)
                 PlayerSurface(player: m.player)
                     .contentShape(Rectangle())
-                    .onTapGesture { m.selectNone(); m.togglePlay() }   // click the video: play / pause
+                    .onTapGesture { if editing != nil { finishEditing() } else { m.selectNone(); m.togglePlay() } }   // click the video: play / pause (or finish typing)
                     // a text, picture or sticker is selected and on screen: drag anywhere on the video to move it
                     .gesture(DragGesture(minimumDistance: 3).onEnded { g in moveSelected(dx: g.translation.width / w, dy: g.translation.height / h) })
                 ForEach(m.p.texts.filter { m.shownTime >= $0.start && m.shownTime <= $0.end }) { t in
@@ -67,7 +71,7 @@ struct PreviewStage: View {
                         .overlay(RoundedRectangle(cornerRadius: 3).stroke(m.selectedText == t.id ? BT.accent : .clear, style: StrokeStyle(lineWidth: 1.5, dash: [5, 3])))
                         .rotationEffect(.degrees(t.rotation))
                         .position(x: r.midX, y: r.midY)
-                        .onTapGesture { m.selectNone(); m.selectedText = t.id }
+                        .onTapGesture { if m.selectedText == t.id { startEditing(t) } else { finishEditing(); m.selectNone(); m.selectedText = t.id } }
                         .gesture(DragGesture().onEnded { g in
                             m.updateText(t.id) { $0.x = min(0.95, max(0.05, t.x + g.translation.width / w)); $0.y = min(0.95, max(0.05, t.y + g.translation.height / h)) }
                         })
@@ -95,6 +99,26 @@ struct PreviewStage: View {
                         .gesture(DragGesture().onEnded { g in
                             m.updateSticker(st.id) { $0.x = min(0.98, max(0.02, st.x + g.translation.width / w)); $0.y = min(0.98, max(0.02, st.y + g.translation.height / h)) }
                         })
+                }
+                if let id = editing, let t = m.p.texts.first(where: { $0.id == id }) {
+                    let r = TextDraw.bounds(TextDraw.item(t), W: w, H: h)
+                    let lines = CGFloat(max(1, t.text.components(separatedBy: "\n").count))
+                    TextField("", text: $draft, axis: .vertical)
+                        .textFieldStyle(.plain)
+                        .font(BT.font(min(60, max(11, r.height / lines * 0.78)), .bold))
+                        .foregroundStyle(.white).multilineTextAlignment(.center)
+                        .focused($typing)
+                        .padding(.horizontal, 8).padding(.vertical, 4)
+                        .frame(width: min(w - 8, max(r.width + 20, 120)))
+                        .background(RoundedRectangle(cornerRadius: 6).fill(Color.black.opacity(0.72)))
+                        .overlay(RoundedRectangle(cornerRadius: 6).stroke(BT.accent, lineWidth: 1.5))
+                        .position(x: min(max(r.midX, 70), w - 70), y: r.midY)
+                        .onKeyPress(keys: [.return]) { press in
+                            if press.modifiers.contains(.shift) { return .ignored }   // Shift+Return = new line
+                            finishEditing(); return .handled
+                        }
+                        .onKeyPress(.escape) { editing = nil; typing = false; return .handled }   // Esc = forget the typing
+                        .onChange(of: typing) { _, now in if !now { finishEditing() } }
                 }
                 if let cap = m.currentCaption() {
                     TextItemView(item: TextDraw.caption(cap, m.p.captions), w: w, h: h)
@@ -125,6 +149,18 @@ struct PreviewStage: View {
 }
 
 extension PreviewStage {
+    func startEditing(_ t: BTTextOverlay) {
+        m.selectNone(); m.selectedText = t.id
+        draft = t.text; editing = t.id
+        DispatchQueue.main.async { typing = true }
+    }
+    /// Save what was typed (one undo step) and close the box.
+    func finishEditing() {
+        guard let id = editing else { return }
+        editing = nil; typing = false
+        let new = draft.trimmingCharacters(in: .newlines)
+        if let t = m.p.texts.first(where: { $0.id == id }), t.text != new, !new.isEmpty { m.updateText(id) { $0.text = new } }
+    }
     /// Move whichever text, picture or sticker is selected (if it's showing right now) by a fraction of the frame.
     func moveSelected(dx: Double, dy: Double) {
         let t = m.shownTime

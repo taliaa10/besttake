@@ -2396,6 +2396,7 @@ canvas.addEventListener('pointerdown', (e) => {
   let loose = false;
   if (!hit && sel && sel.type === 'ov') { hit = drawn.find(z => z.kind === 'ov' && z.id === sel.id); loose = !!hit; }
   if (!hit) { if (sel && sel.type !== 'seg') { sel = null; renderAll(); } togglePlay(); return; }
+  const wasSel = !loose && hit.kind === 'ov' && sel && sel.type === 'ov' && sel.id === hit.id;
   sel = hit.kind === 'ov' ? { type: 'ov', id: hit.id } : { type: 'cap' };
   const target = hit.kind === 'ov' ? P.overlays.find(o => o.id === hit.id) : null;
   pushHistory();
@@ -2417,10 +2418,63 @@ canvas.addEventListener('pointerdown', (e) => {
     canvas.style.cursor = 'default'; showGuides(null, null);
     if (!moved) undoStack.pop(); else scheduleSave();
     if (loose && !moved) { sel = null; renderAll(); togglePlay(); return; }
+    if (wasSel && !moved && target && target.type === 'text') { renderPanel(); renderTimeline(); draw(); editTextInline(target, hit.box); return; }
     renderPanel(); renderTimeline(); draw();
   };
   window.addEventListener('pointermove', move); window.addEventListener('pointerup', up);
   renderPanel(); draw();
+});
+
+/* Click a text that's already selected (or double-click one) on the video: type right there.
+   Enter = done, Shift+Enter = new line, Esc = undo the typing. */
+function editTextInline(o, box) {
+  const old = document.getElementById('inlineText'); if (old) old.blur();
+  const r = canvas.getBoundingClientRect(), dpr = canvas.width / r.width;
+  const lines = Math.max(1, String(o.text || '').split('\n').length);
+  const fs = clamp(box[3] / dpr / lines * 0.78, 11, 60);
+  const ta = document.createElement('textarea');
+  ta.id = 'inlineText'; ta.value = o.text || ''; ta.spellcheck = true;
+  Object.assign(ta.style, {
+    position: 'fixed', zIndex: 9999, resize: 'none', overflow: 'hidden', textAlign: 'center',
+    font: `700 ${fs}px ${FONT}`, lineHeight: '1.2', color: '#fff', background: 'rgba(0,0,0,.72)',
+    border: '1.5px solid var(--accent, #ff3b7f)', borderRadius: '6px', padding: '4px 8px', outline: 'none', boxSizing: 'border-box',
+  });
+  document.body.appendChild(ta);
+  const cx = r.left + (box[0] + box[2] / 2) / dpr, cy = r.top + (box[1] + box[3] / 2) / dpr;
+  const fit = () => {
+    ta.style.width = '10px'; ta.style.height = '10px';
+    const w = clamp(Math.max(box[2] / dpr + 20, ta.scrollWidth + 4), 60, r.width - 8);
+    ta.style.width = w + 'px'; ta.style.height = '10px';
+    const h = ta.scrollHeight + 2; ta.style.height = h + 'px';
+    ta.style.left = clamp(cx - w / 2, r.left + 4, r.right - w - 4) + 'px';
+    ta.style.top = clamp(cy - h / 2, r.top + 4, r.bottom - h - 4) + 'px';
+  };
+  pushHistory();
+  const before = o.text;
+  let done = false;
+  const finish = (keep) => {
+    if (done) return; done = true;
+    if (!keep) o.text = before;
+    if (o.text === before) undoStack.pop(); else scheduleSave();
+    ta.remove(); renderPanel(); renderTimeline(); draw();
+  };
+  ta.addEventListener('input', () => { o.text = ta.value; fit(); draw(); if (document.activeElement !== $('#pText')) $('#pText').value = o.text; });
+  ta.addEventListener('keydown', (e) => {
+    e.stopPropagation();
+    if (e.key === 'Enter' && !e.shiftKey) { e.preventDefault(); finish(true); }
+    else if (e.key === 'Escape') { e.preventDefault(); finish(false); }
+  });
+  ta.addEventListener('blur', () => finish(true));
+  ta.addEventListener('pointerdown', (e) => e.stopPropagation());
+  fit(); ta.focus(); ta.select();
+}
+canvas.addEventListener('dblclick', (e) => {
+  if (!P || document.getElementById('inlineText')) return;
+  const r = canvas.getBoundingClientRect(), dpr = canvas.width / r.width;
+  const x = (e.clientX - r.left) * dpr, y = (e.clientY - r.top) * dpr;
+  const hit = [...drawn].reverse().find(d => d.kind === 'ov' && x >= d.box[0] && x <= d.box[0] + d.box[2] && y >= d.box[1] && y <= d.box[1] + d.box[3]);
+  const o = hit && P.overlays.find(z => z.id === hit.id);
+  if (o && o.type === 'text') { e.preventDefault(); sel = { type: 'ov', id: o.id }; renderAll(); editTextInline(o, hit.box); }
 });
 
 /* =========================================================
