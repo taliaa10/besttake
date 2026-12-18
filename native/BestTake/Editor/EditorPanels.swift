@@ -36,9 +36,101 @@ struct DetailsPanel: View {
     @State private var writing = false
 
     var body: some View {
+        if isPhone { phoneForm } else { macForm }
+    }
+
+    // MARK: iPhone: grouped cards like Contacts / Settings, the field name is the placeholder
+
+    private var phoneForm: some View {
         let product = library.product(for: m.p)
         let r = m.p.review
-        BTCollapse(title: "Post details", state: r.approved ? "Approved" : (product == nil ? "Needs product" : "Ready"),
+        let def = product.map { String(($0.linkName.isEmpty ? $0.name : $0.linkName).prefix(30)) } ?? ""
+        return VStack(alignment: .leading, spacing: 8) {
+            Text(r.approved ? "Approved" : (product == nil ? "Needs a product" : "Ready to approve"))
+                .font(BT.font(13, .semibold)).foregroundStyle(r.approved ? BT.green : (product == nil ? BT.amber : BT.muted))
+                .padding(.leading, 4).padding(.bottom, 2)
+
+            BTFormGroup {
+                ProductPicker(selected: r.productKey, warn: product == nil, row: true) { key in
+                    m.editDetails { $0.productKey = key }
+                    library.noteProductUse(key)
+                    m.objectWillChange.send()
+                } addNew: { Modals.shared.showProducts(adding: true) }
+            }
+            BTFormNote(product.map { "ID \($0.id.isEmpty ? "missing" : $0.id)\($0.shop.isEmpty ? "" : " · " + $0.shop) · exports to \($0.brand)/Approved" }, warn: product == nil ? "No product picked" : nil)
+
+            BTFormGroup {
+                HStack(spacing: 8) {
+                    TextField(def.isEmpty ? "Button name" : "Button name (default: \(def))", text: binding(\.linkName, max: 30))
+                    if !r.linkName.isEmpty {
+                        Text("\(r.linkName.count)/30").font(BT.font(13)).foregroundStyle(BT.muted).monospacedDigit()
+                        Button { m.editDetails { $0.linkName = "" }; m.objectWillChange.send() } label: {
+                            Image(systemName: "xmark.circle.fill").font(.system(size: 17)).foregroundStyle(BT.muted.opacity(0.6))
+                        }
+                        .buttonStyle(.plain).accessibilityLabel("Clear button name")
+                    }
+                }
+                .btFormRow()
+                BTFormDivider()
+                HStack {
+                    TrakrButton(kind: "button", brand: product?.brand ?? "", title: "Button text from Trakr", pill: true) { it in
+                        m.editDetails { $0.linkName = String(it.copyText.trimmingCharacters(in: .whitespacesAndNewlines).prefix(30)) }
+                        m.objectWillChange.send()
+                    }
+                    Spacer()
+                }
+                .padding(.vertical, 10)
+            }
+            BTFormNote(nil, warn: r.linkName.trimmingCharacters(in: .whitespaces).isEmpty ? "No button name" + (def.isEmpty ? "" : " · it’ll use “\(def)”") : nil)
+
+            BTFormGroup {
+                TextField("Caption", text: binding(\.caption), axis: .vertical)
+                    .lineLimit(3...8).font(BT.font(17)).padding(.vertical, 14)
+                BTFormDivider()
+                HStack(spacing: 8) {
+                    Button(writing ? "Writing…" : "Write from transcript") { writeCaption() }
+                        .buttonStyle(BTPillButton()).disabled(m.p.words.isEmpty || writing)
+                    TrakrButton(kind: "caption", brand: product?.brand ?? "", title: "Captions from Trakr", pill: true) { it in
+                        m.editDetails { $0.caption = it.copyText.trimmingCharacters(in: .whitespacesAndNewlines) }
+                        m.objectWillChange.send()
+                    }
+                    Spacer()
+                }
+                .padding(.vertical, 10)
+            }
+            BTFormNote(r.caption.isEmpty ? "Leave it empty and one gets written from what you said." : nil, warn: nil)
+
+            BTFormGroup {
+                HStack(spacing: 8) {
+                    TextField("Sound to add in TikTok", text: binding(\.soundNote))
+                    if let s = library.settings.tpSounds.first(where: { $0.name == r.soundNote }), let u = URL(string: s.url.isEmpty ? s.video : s.url), u.scheme == "https" {
+                        Link(destination: u) { Image(systemName: "arrow.up.right").font(.system(size: 14, weight: .semibold)).foregroundStyle(BT.accent) }
+                    }
+                    SoundNoteMenu(current: r.soundNote) { s in
+                        m.editDetails { $0.soundNote = s.name }
+                        library.settings.tpSoundLast[s.id] = Date()
+                        m.objectWillChange.send()
+                    }
+                }
+                .btFormRow()
+            }
+            BTFormNote("In TikTok: tap Add sound → Favorites → this one, before you post.", warn: r.soundNote.trimmingCharacters(in: .whitespaces).isEmpty ? "No sound picked" : nil)
+
+            BTFormGroup {
+                TextField("Campaign hashtags", text: binding(\.hashtags)).btFormRow()
+            }
+            BTFormNote("The product's usual hashtags get added too.", warn: nil)
+            muteWarning
+        }
+        .padding(.top, 4)
+    }
+
+    // MARK: Mac: the collapsible panel (same as the artifact)
+
+    private var macForm: some View {
+        let product = library.product(for: m.p)
+        let r = m.p.review
+        return BTCollapse(title: "Post details", state: r.approved ? "Approved" : (product == nil ? "Needs product" : "Ready"),
                    stateColor: r.approved ? Color(hex: 0x7FE0B5) : (product == nil ? BT.amber : BT.muted)) {
             VStack(alignment: .leading, spacing: 16) {
                 field("Product") {
@@ -159,6 +251,7 @@ struct ProductPicker: View {
     var warn = false
     var placeholder: String? = nil     // e.g. "Set product…" on the select-videos bar
     var noneOption: String? = nil      // adds a "No product" row (picks "")
+    var row = false                    // iPhone settings-row look: label left, value right, chevron
     let pick: (String) -> Void
     let addNew: () -> Void
     @State private var open = false
@@ -167,6 +260,15 @@ struct ProductPicker: View {
     var body: some View {
         let pr = library.settings.products.first { $0.key == selected }
         Button { open.toggle() } label: {
+            if row {
+                HStack(spacing: 8) {
+                    Text("Product").foregroundStyle(BT.text)
+                    Spacer(minLength: 12)
+                    Text(pr?.name ?? "Choose").foregroundStyle(pr == nil ? BT.amber : BT.muted).lineLimit(1)
+                    Image(systemName: "chevron.right").font(.system(size: 14, weight: .semibold)).foregroundStyle(BT.muted.opacity(0.7))
+                }
+                .font(BT.font(17)).frame(minHeight: 52).contentShape(Rectangle())
+            } else {
             HStack(spacing: 8) {
                 Text(pr?.name ?? placeholder ?? (library.settings.products.isEmpty ? "No products yet" : "Pick a product…"))
                     .foregroundStyle(pr == nil ? BT.muted : BT.text).lineLimit(1)
@@ -179,6 +281,7 @@ struct ProductPicker: View {
             .background(RoundedRectangle(cornerRadius: 8).fill(Color(hex: 0x1B1B20)))
             .overlay(RoundedRectangle(cornerRadius: 8).stroke(warn ? BT.amber.opacity(0.75) : Color(hex: 0x2C2C33), lineWidth: 1))
             .contentShape(Rectangle())
+            }
         }
         .buttonStyle(.plain)
         .btPicker(isPresented: $open, title: "Product") { pop }
@@ -270,8 +373,17 @@ struct SoundNoteMenu: View {
     let pick: (BTTikTokSound) -> Void
     @State private var open = false
     var body: some View {
-        Button("▾") { open.toggle() }
-            .buttonStyle(BTButtonStyle(small: true))
+        Group {
+            if isPhone {
+                Button { open.toggle() } label: {
+                    Image(systemName: "music.note.list").font(.system(size: 15, weight: .semibold)).foregroundStyle(BT.accent)
+                        .frame(width: 34, height: 34).background(Circle().fill(BT.accent.opacity(0.14)))
+                }
+                .buttonStyle(.plain)
+            } else {
+                Button("▾") { open.toggle() }.buttonStyle(BTButtonStyle(small: true))
+            }
+        }
             .help("Pick from your sounds")
             .accessibilityLabel("Pick from your sounds")
             .btPicker(isPresented: $open, title: "Sound to add in TikTok") {

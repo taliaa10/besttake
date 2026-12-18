@@ -519,19 +519,26 @@ struct PhoneEditor: View {
         .sheet(isPresented: $saveClips) { SaveClipsSheet(m: m, close: { saveClips = false }).presentationDetents([.large]) }
         .sheet(item: $sheet) { s in
             VStack(spacing: 0) {
-                HStack {
+                // iPhone sheet header like Contacts: title in the middle, a round glass ✓ on the right
+                ZStack {
                     Text(title(s)).font(BT.font(17, .semibold))
-                    Spacer()
-                    Button("Done") { sheet = nil }.font(BT.font(16, .semibold)).foregroundStyle(BT.accent)
+                    HStack {
+                        Spacer()
+                        Button { sheet = nil } label: {
+                            Image(systemName: "checkmark").font(.system(size: 18, weight: .semibold)).foregroundStyle(BT.text)
+                                .frame(width: 44, height: 44).btGlassCircle()
+                        }
+                        .buttonStyle(.plain).accessibilityLabel("Done")
+                    }
                 }
-                .padding(.horizontal, 18).padding(.top, 20).padding(.bottom, 8)
+                .padding(.horizontal, 16).padding(.top, 16).padding(.bottom, 8)
                 ScrollViewReader { proxy in ScrollView { sheetContent(s).padding(.horizontal, 18).padding(.bottom, 34) }.environment(\.panelScroll, proxy) }
             }
             .foregroundStyle(BT.text)
             .environmentObject(library)
             .presentationDetents([.medium, .large])
             .presentationDragIndicator(.visible)
-            .presentationBackground(BT.sheet)
+            // no custom color: iOS 26's own Liquid Glass sheet, like Contacts
             .presentationBackgroundInteraction(.enabled(upThrough: .medium))   // the video stays usable above it
             .presentationCornerRadius(22)
             .btScheme()

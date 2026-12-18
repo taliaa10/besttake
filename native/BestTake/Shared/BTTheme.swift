@@ -71,6 +71,8 @@ enum BT {
     static let chipBg = surface2
     /// Solid background for sheets and pop-ups (glass would show what's under them).
     static let sheet = Color.bt(UIColor(hex: 0x17171B), UIColor(hex: 0xFBF8FB))
+    /// The cards inside an iPhone form (Contacts style): a bit darker than the sheet in dark, white in light.
+    static let formCard = Color.bt(UIColor(white: 0, alpha: 0.28), UIColor(white: 1, alpha: 0.85))
 
     static func font(_ size: CGFloat, _ weight: Font.Weight = .regular) -> Font { .system(size: size, weight: weight) }
 }
@@ -110,6 +112,7 @@ enum BT {
     static let dropBorder = Color(hex: 0x3A3A44)
     static let chipBg = Color(hex: 0x25252B)
     static let sheet = Color(hex: 0x17171B)
+    static let formCard = Color(hex: 0x1C1C21)
 
     static func font(_ size: CGFloat, _ weight: Font.Weight = .regular) -> Font { .system(size: size, weight: weight) }
 }
@@ -364,4 +367,69 @@ struct TopGlassBar<Bar: View>: ViewModifier {
 
 extension View {
     func btGlassCircle() -> some View { modifier(BTGlassCircle()) }
+}
+
+// MARK: iPhone form pieces (Contacts / Settings style)
+
+/// A rounded group of rows, like the cards in the iPhone Contacts editor.
+struct BTFormGroup<C: View>: View {
+    @ViewBuilder var content: () -> C
+    var body: some View {
+        VStack(alignment: .leading, spacing: 0) { content() }
+            .padding(.horizontal, 16)
+            .background(RoundedRectangle(cornerRadius: 22, style: .continuous).fill(BT.formCard))
+    }
+}
+
+/// The thin line between rows inside a group.
+struct BTFormDivider: View {
+    var body: some View { Rectangle().fill(BT.border).frame(height: 0.5) }
+}
+
+/// Small grey help text under a group, plus an amber note when something's missing.
+struct BTFormNote: View {
+    let text: String?
+    let warn: String?
+    init(_ text: String?, warn: String?) { self.text = text; self.warn = warn }
+    var body: some View {
+        if text != nil || warn != nil {
+            VStack(alignment: .leading, spacing: 3) {
+                if let warn { Text("⚠ " + warn).foregroundStyle(BT.amber) }
+                if let text { Text(text).foregroundStyle(BT.muted) }
+            }
+            .font(BT.font(12.5))
+            .padding(.horizontal, 16).padding(.bottom, 10)
+        } else {
+            Color.clear.frame(height: 6)
+        }
+    }
+}
+
+extension View {
+    /// One iPhone form row: 17pt text, 52 tall.
+    func btFormRow() -> some View {
+        self.textFieldStyle(.plain).font(BT.font(17)).foregroundStyle(BT.text).frame(minHeight: 52)
+    }
+}
+
+/// A soft pink capsule button for actions inside a form ("Write from transcript", "From Trakr").
+struct BTPillButton: ButtonStyle {
+    func makeBody(configuration: Configuration) -> some View {
+        configuration.label
+            .font(BT.font(14, .semibold)).foregroundStyle(BT.accent).lineLimit(1)
+            .padding(.horizontal, 14).frame(height: 34)
+            .background(Capsule().fill(BT.accent.opacity(0.14)))
+            .opacity(configuration.isPressed ? 0.6 : 1)
+            .contentShape(Capsule())
+    }
+}
+
+/// Picks the pill look or the normal button look.
+struct BTAnyButtonStyle: ButtonStyle {
+    var pill = false
+    var small = false
+    @ViewBuilder func makeBody(configuration: Configuration) -> some View {
+        if pill { BTPillButton().makeBody(configuration: configuration) }
+        else { BTButtonStyle(small: small).makeBody(configuration: configuration) }
+    }
 }

@@ -130,11 +130,12 @@ struct TrakrButton: View {
     let title: String
     var small = false
     var label = "From Trakr"
+    var pill = false
     let onPick: (BTTrakr.Item) -> Void
     @State private var open = false
     var body: some View {
         Button(label) { open = true }
-            .buttonStyle(BTButtonStyle(small: small))
+            .buttonStyle(BTAnyButtonStyle(pill: pill, small: small))
             .btPicker(isPresented: $open, title: title) {
                 TrakrPicker(kind: kind, brand: brand, title: title, showTitle: !isPhone, onPick: onPick).environmentObject(library)
             }
