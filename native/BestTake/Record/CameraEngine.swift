@@ -23,6 +23,7 @@ final class CameraEngine: NSObject, AVCaptureVideoDataOutputSampleBufferDelegate
     private var spatialSupported = false
     private var foaSettings: [String: Any]?
     private var videoInput: AVCaptureDeviceInput?
+    private var initialSelfieFocus: DispatchWorkItem?
     private var micInput: AVCaptureDeviceInput?
     private var configured = false
     private var pool: CVPixelBufferPool?
@@ -75,13 +76,18 @@ final class CameraEngine: NSObject, AVCaptureVideoDataOutputSampleBufferDelegate
 
     func start(front: Bool) {
         sessionQueue.async {
+            self.initialSelfieFocus?.cancel()
+            self.initialSelfieFocus = nil
             self.configure(front: front)
             if !self.session.isRunning { self.session.startRunning() }
+            if front { self.scheduleInitialSelfieFocus() }
         }
     }
 
     func stop() {
         sessionQueue.async {
+            self.initialSelfieFocus?.cancel()
+            self.initialSelfieFocus = nil
             if self.session.isRunning { self.session.stopRunning() }
             BTAudio.playback()          // back to playing sound out loud for the editor
         }
@@ -237,7 +243,12 @@ final class CameraEngine: NSObject, AVCaptureVideoDataOutputSampleBufferDelegate
                 // Low light boost would drop the frame rate, so keep it off.
                 device.automaticallyEnablesLowLightBoostWhenAvailable = false
             }
-            if device.isFocusModeSupported(.continuousAutoFocus) { device.focusMode = .continuousAutoFocus }
+            if device.position == .front, device.isFocusModeSupported(.autoFocus), device.isFocusModeSupported(.locked) {
+                // A single face-driven focus pass runs after the first preview frames arrive.
+                device.focusMode = .locked
+            } else if device.isFocusModeSupported(.continuousAutoFocus) {
+                device.focusMode = .continuousAutoFocus
+            }
             if device.isExposureModeSupported(.continuousAutoExposure) { device.exposureMode = .continuousAutoExposure }
             if device.isWhiteBalanceModeSupported(.continuousAutoWhiteBalance) { device.whiteBalanceMode = .continuousAutoWhiteBalance }
             // Only watch for scene changes after you tap to focus (see focus(at:)).
@@ -253,11 +264,38 @@ final class CameraEngine: NSObject, AVCaptureVideoDataOutputSampleBufferDelegate
 
     // MARK: Focus / exposure
 
+    private func scheduleInitialSelfieFocus() {
+        guard let device = videoInput?.device, device.position == .front,
+              device.isFocusModeSupported(.autoFocus) else { return }
+
+        let work = DispatchWorkItem { [weak self] in
+            guard let self, self.session.isRunning, self.videoInput?.device === device,
+                  (try? device.lockForConfiguration()) != nil else { return }
+            defer { device.unlockForConfiguration() }
+            self.initialSelfieFocus = nil
+            if device.isFocusPointOfInterestSupported {
+                device.focusPointOfInterest = CGPoint(x: 0.5, y: 0.5)
+            }
+            device.automaticallyAdjustsFaceDrivenAutoFocusEnabled = false
+            device.isFaceDrivenAutoFocusEnabled = true
+            // One autofocus adjustment, then the lens holds its position.
+            device.focusMode = .autoFocus
+        }
+        initialSelfieFocus = work
+        sessionQueue.asyncAfter(deadline: .now() + .milliseconds(400), execute: work)
+    }
+
     /// point is in camera sensor coordinates (0...1).
     func focus(at point: CGPoint) {
         sessionQueue.async {
             guard let d = self.videoInput?.device, (try? d.lockForConfiguration()) != nil else { return }
+            self.initialSelfieFocus?.cancel()
+            self.initialSelfieFocus = nil
             if d.isFocusPointOfInterestSupported && d.isFocusModeSupported(.autoFocus) {
+                if d.position == .front {
+                    d.automaticallyAdjustsFaceDrivenAutoFocusEnabled = false
+                    d.isFaceDrivenAutoFocusEnabled = false
+                }
                 d.focusPointOfInterest = point
                 d.focusMode = .autoFocus
             }
@@ -265,15 +303,16 @@ final class CameraEngine: NSObject, AVCaptureVideoDataOutputSampleBufferDelegate
                 d.exposurePointOfInterest = point
                 d.exposureMode = .continuousAutoExposure
             }
-            // After a tap, go back to normal auto focus the next time the scene changes.
-            d.isSubjectAreaChangeMonitoringEnabled = true
+            // Selfies hold the tapped distance. The rear camera resumes tracking scene changes.
+            d.isSubjectAreaChangeMonitoringEnabled = d.position != .front
             d.unlockForConfiguration()
         }
     }
 
     @objc private func subjectAreaChanged() {
         sessionQueue.async {
-            guard let d = self.videoInput?.device, (try? d.lockForConfiguration()) != nil else { return }
+            guard let d = self.videoInput?.device, d.position != .front,
+                  (try? d.lockForConfiguration()) != nil else { return }
             let center = CGPoint(x: 0.5, y: 0.5)
             if d.isFocusPointOfInterestSupported && d.isFocusModeSupported(.continuousAutoFocus) {
                 d.focusPointOfInterest = center
