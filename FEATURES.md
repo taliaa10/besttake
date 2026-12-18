@@ -4,6 +4,7 @@
 ⬜ = not built yet · ✅ = done · — = not needed (web only)
 
 ## Feature log (newest first)
+- 2026-12-17: iPhone nav bar is now the real iOS 26 Liquid Glass tab bar (system TabView), selected tab in app pink. Native only.
 - 2026-12-17: Edit text right on the video: click a selected text (or double-click any text) to type in place. Enter = done, Shift+Enter = new line, Esc = cancel. Web + native. ✅ Mac / ✅ iPhone (code)
 - 2026-12-17: With a text/picture/sticker selected, drag anywhere on the video to move it (a plain click still deselects + plays). Web + native. ✅ Mac / ✅ iPhone (code)
 - 2026-12-17: Fix: H (go to start), play-from-the-top and the cover frame use the first clip ON THE TIMELINE, so an added/moved clip at the front counts. Native already uses timeline 0:00.
