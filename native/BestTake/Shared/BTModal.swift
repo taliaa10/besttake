@@ -11,7 +11,7 @@ struct BTModalCard<Content: View>: View {
             .padding(22)
             .frame(width: isPhone ? nil : width, alignment: .leading)
             .frame(maxWidth: isPhone ? .infinity : nil)
-            .background(RoundedRectangle(cornerRadius: 14).fill(BT.surface))
+            .background(RoundedRectangle(cornerRadius: 14).fill(BT.sheet))
             .overlay(RoundedRectangle(cornerRadius: 14).stroke(BT.border2, lineWidth: 1))
             .foregroundStyle(BT.text)
             .padding(isPhone ? 14 : 0)

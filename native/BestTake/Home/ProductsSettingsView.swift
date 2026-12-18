@@ -161,7 +161,7 @@ struct ProductsSettingsView: View {
         }
         .frame(width: isPhone ? nil : 640)
         .frame(maxHeight: .infinity)
-        .background(RoundedRectangle(cornerRadius: 14).fill(BT.surface))
+        .background(RoundedRectangle(cornerRadius: 14).fill(BT.sheet))
         .overlay(RoundedRectangle(cornerRadius: 14).stroke(BT.border2))
         .foregroundStyle(BT.text)
         .padding(.vertical, 30).padding(.horizontal, isPhone ? 10 : 0)
