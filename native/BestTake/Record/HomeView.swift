@@ -74,7 +74,7 @@ struct HomeView: View {
             .padding(.top, 20)
             .padding(.bottom, 110)   // room for BestTake's bottom bar
         }
-        .background(FT.bg.ignoresSafeArea())
+        .background(BTBackdrop())   // same glow + glass look as the rest of the app
         .sheet(item: $sheet) { which in
             sheetContent(which)
                 .environmentObject(store)

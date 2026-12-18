@@ -329,3 +329,39 @@ struct BTBackdrop: View {
             .position(p)
     }
 }
+
+/// A round Liquid Glass button background (iOS 26 glass; older systems get a frosted circle).
+struct BTGlassCircle: ViewModifier {
+    func body(content: Content) -> some View {
+        #if os(iOS)
+        if #available(iOS 26, *) {
+            content.glassEffect(.regular.interactive(), in: Circle()).contentShape(Circle())
+        } else {
+            content.background(Circle().fill(.ultraThinMaterial)).contentShape(Circle())
+        }
+        #else
+        content.background(Circle().fill(BT.surface)).overlay(Circle().stroke(BT.border2)).contentShape(Circle())
+        #endif
+    }
+}
+
+/// The iPhone header floats over the screen with nothing behind it: content scrolls up underneath,
+/// fading under a soft edge blur (iOS 26 safeAreaBar), like Photos and Phone.
+struct TopGlassBar<Bar: View>: ViewModifier {
+    @ViewBuilder var bar: () -> Bar
+    func body(content: Content) -> some View {
+        #if os(iOS)
+        if #available(iOS 26, *) {
+            content.safeAreaBar(edge: .top, spacing: 0) { bar() }
+        } else {
+            content.safeAreaInset(edge: .top, spacing: 0) { bar() }
+        }
+        #else
+        content.safeAreaInset(edge: .top, spacing: 0) { bar() }
+        #endif
+    }
+}
+
+extension View {
+    func btGlassCircle() -> some View { modifier(BTGlassCircle()) }
+}

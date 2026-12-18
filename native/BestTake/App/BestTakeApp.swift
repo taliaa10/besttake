@@ -64,7 +64,6 @@ struct BTRootView: View {
     private var tab: HomeTab { nav.tab }
     @State private var openProject: UUID?
     @State private var showSettings = false
-    @Environment(\.colorScheme) private var scheme
 
     var body: some View {
         ZStack {
@@ -78,12 +77,11 @@ struct BTRootView: View {
                 TabView(selection: Binding(get: { nav.tab }, set: { nav.tab = $0 })) {
                     ForEach(HomeTab.available) { t in
                         Tab(t.short, systemImage: t.icon, value: t) {
-                            VStack(spacing: 0) {
-                                header
-                                page(t)
-                            }
-                            .background(BTBackdrop())   // glass needs the glow behind it
-                            .environment(\.colorScheme, t == .record ? .dark : scheme)   // the camera stays dark
+                            // Liquid Glass: no bar behind the top buttons. The screen scrolls up under them
+                            // (soft edge blur on iOS 26), and the buttons themselves are glass.
+                            page(t)
+                                .modifier(TopGlassBar { header })
+                                .background(BTBackdrop())   // glass needs the glow behind it
                         }
                     }
                 }
@@ -115,8 +113,8 @@ struct BTRootView: View {
             Spacer()
             if isPhone {
                 Button { if let id = library.demoProject() { openProject = id } } label: {
-                    Image(systemName: "play.rectangle").font(.system(size: 17, weight: .medium)).frame(width: 40, height: 40)
-                        .background(Circle().fill(BT.surface)).overlay(Circle().stroke(BT.border2)).contentShape(Circle())
+                    Image(systemName: "play.rectangle").font(.system(size: 17, weight: .medium)).frame(width: 44, height: 44)
+                        .btGlassCircle()
                 }
                 .buttonStyle(.plain).accessibilityLabel("Demo editor")
             } else {
@@ -126,8 +124,8 @@ struct BTRootView: View {
             if isPhone {
                 // iPhone: just a gear, like Cut AI
                 Button { Modals.shared.showProducts() } label: {
-                    Image(systemName: "gearshape").font(.system(size: 19, weight: .medium)).frame(width: 40, height: 40)
-                        .background(Circle().fill(BT.surface)).overlay(Circle().stroke(BT.border2)).contentShape(Circle())
+                    Image(systemName: "gearshape").font(.system(size: 19, weight: .medium)).frame(width: 44, height: 44)
+                        .btGlassCircle()
                 }
                 .buttonStyle(.plain).accessibilityLabel("Products & settings")
             } else {
