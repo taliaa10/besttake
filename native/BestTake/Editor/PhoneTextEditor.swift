@@ -81,7 +81,7 @@ struct PhoneTextEditor: View {
         }
         .foregroundStyle(.white)
         .background(Color.black.ignoresSafeArea())
-        .preferredColorScheme(.dark)
+        .btScheme()
         .animation(.easeOut(duration: 0.2), value: tool)
         .animation(.easeOut(duration: 0.2), value: typing)
         .onAppear {

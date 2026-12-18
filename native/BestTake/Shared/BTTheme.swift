@@ -1,5 +1,81 @@
 import SwiftUI
 
+#if os(iOS)
+import UIKit
+
+/// iPhone look: Light (frosted glass over a pastel wash), Dark (dark glass over a pink/blue/purple glow) or System.
+enum BTAppearance: String, CaseIterable, Identifiable {
+    case system, light, dark
+    var id: String { rawValue }
+    var label: String { self == .system ? "System" : self == .light ? "Light" : "Dark" }
+    var scheme: ColorScheme? { self == .system ? nil : self == .light ? .light : .dark }
+    static let key = "btAppearance"
+}
+
+extension UIColor {
+    convenience init(hex: UInt32, alpha: CGFloat = 1) {
+        self.init(red: CGFloat((hex >> 16) & 0xFF) / 255, green: CGFloat((hex >> 8) & 0xFF) / 255,
+                  blue: CGFloat(hex & 0xFF) / 255, alpha: alpha)
+    }
+}
+
+extension Color {
+    /// On iPhone, the app's grays flip for light mode: dark surfaces turn into white frosted glass,
+    /// dark lines into soft plum lines, and light text grays into dark text. Real colors (pink, green…) stay.
+    init(hex: UInt32, opacity: Double = 1) {
+        let r = CGFloat((hex >> 16) & 0xFF) / 255, g = CGFloat((hex >> 8) & 0xFF) / 255, b = CGFloat(hex & 0xFF) / 255
+        let dark = UIColor(red: r, green: g, blue: b, alpha: opacity)
+        let neutral = max(r, g, b) - min(r, g, b) < 0.1
+        guard neutral else { self.init(uiColor: dark); return }
+        let L = (r + g + b) / 3, op = CGFloat(opacity)
+        let light: UIColor
+        if L < 0.13 { light = UIColor(white: 1, alpha: 0.86 * op) }                                       // surfaces
+        else if L < 0.30 { light = UIColor(red: 0.18, green: 0.10, blue: 0.22, alpha: (0.07 + (L - 0.13) * 0.6) * op) } // lines, chips
+        else {
+            let l = L < 0.55 ? 0.95 - L * 0.9 : 1.05 - L                                                  // text grays
+            light = UIColor(red: min(1, l + 0.02), green: max(0, l - 0.02), blue: min(1, l + 0.04), alpha: op)
+        }
+        self.init(uiColor: UIColor { $0.userInterfaceStyle == .light ? light : dark })
+    }
+
+    /// One color for dark mode, one for light mode.
+    static func bt(_ dark: UIColor, _ light: UIColor) -> Color {
+        Color(uiColor: UIColor { $0.userInterfaceStyle == .light ? light : dark })
+    }
+}
+
+/// BestTake's colors (CSS px = pt, 1:1). iPhone: Liquid Glass (dark = mockup B, light = mockup C).
+enum BT {
+    private static let plum = UIColor(red: 0.18, green: 0.10, blue: 0.22, alpha: 1)
+    static let accent = Color.bt(UIColor(hex: 0xFF6F96), UIColor(hex: 0xE5487D))
+    static let onAccent = Color.bt(UIColor(hex: 0x111114), .white)
+    /// Screens are see-through so the glow behind the app shows (BTBackdrop).
+    static let bg = Color.clear
+    static let panel = Color.bt(UIColor(white: 1, alpha: 0.04), UIColor(white: 1, alpha: 0.45))
+    static let surface = Color.bt(UIColor(white: 1, alpha: 0.07), UIColor(white: 1, alpha: 0.6))
+    static let surface2 = Color.bt(UIColor(white: 1, alpha: 0.12), plum.withAlphaComponent(0.07))
+    static let border = Color.bt(UIColor(white: 1, alpha: 0.11), plum.withAlphaComponent(0.09))
+    static let border2 = Color.bt(UIColor(white: 1, alpha: 0.17), plum.withAlphaComponent(0.14))
+    static let text = Color.bt(UIColor(hex: 0xECECF1), UIColor(hex: 0x1B1720))
+    static let muted = Color.bt(UIColor(hex: 0x9C9CA8), UIColor(hex: 0x6B6272))
+    static let dim = Color.bt(UIColor(hex: 0x6E6E7A), UIColor(hex: 0x8E8696))
+    static let blue = Color.bt(UIColor(hex: 0x4C8DFF), UIColor(hex: 0x2F6BE0))
+    static let green = Color.bt(UIColor(hex: 0x3DDC84), UIColor(hex: 0x14955A))
+    static let amber = Color.bt(UIColor(hex: 0xFFC27A), UIColor(hex: 0xB86A00))
+    static let danger = Color.bt(UIColor(hex: 0xFF8C8C), UIColor(hex: 0xD23B3B))
+    static let tabsBg = surface
+    static let tabsBorder = border
+    static let tabOn = surface2
+    static let dropBg = surface
+    static let dropBorder = border2
+    static let chipBg = surface2
+    /// Solid background for sheets and pop-ups (glass would show what's under them).
+    static let sheet = Color.bt(UIColor(hex: 0x17171B), UIColor(hex: 0xFBF8FB))
+
+    static func font(_ size: CGFloat, _ weight: Font.Weight = .regular) -> Font { .system(size: size, weight: weight) }
+}
+
+#else
 extension Color {
     init(hex: UInt32, opacity: Double = 1) {
         self.init(.sRGB,
@@ -33,9 +109,11 @@ enum BT {
     static let dropBg = Color(hex: 0x16161B)
     static let dropBorder = Color(hex: 0x3A3A44)
     static let chipBg = Color(hex: 0x25252B)
+    static let sheet = Color(hex: 0x17171B)
 
     static func font(_ size: CGFloat, _ weight: Font.Weight = .regular) -> Font { .system(size: size, weight: weight) }
 }
+#endif
 
 /// .btn: 34 tall, 13pt medium, radius 8, 1px border2. `.primary` = pink.
 struct BTButtonStyle: ButtonStyle {
@@ -204,3 +282,50 @@ enum BTAudio {
     }
 }
 #endif
+
+/// Follows the Appearance setting (iPhone: System / Light / Dark). The Mac stays dark.
+struct BTSchemeModifier: ViewModifier {
+    #if os(iOS)
+    @AppStorage(BTAppearance.key) private var appearance = BTAppearance.system.rawValue
+    func body(content: Content) -> some View {
+        content.preferredColorScheme((BTAppearance(rawValue: appearance) ?? .system).scheme)
+    }
+    #else
+    func body(content: Content) -> some View { content.preferredColorScheme(.dark) }
+    #endif
+}
+
+extension View {
+    func btScheme() -> some View { modifier(BTSchemeModifier()) }
+}
+
+/// What sits behind every iPhone screen so the glass has something to show.
+/// Dark: a pink, blue and purple glow on near-black (mockup B). Light: a blush, sky and lilac wash (mockup C).
+struct BTBackdrop: View {
+    @Environment(\.colorScheme) private var scheme
+    var body: some View {
+        #if os(iOS)
+        let light = scheme == .light
+        GeometryReader { g in
+            let w = g.size.width, h = g.size.height
+            ZStack {
+                (light ? Color(red: 0.965, green: 0.949, blue: 0.973) : Color(red: 0.055, green: 0.055, blue: 0.071))
+                glow(light ? Color(red: 1, green: 0.59, blue: 0.73).opacity(0.55) : Color(red: 1, green: 0.44, blue: 0.59).opacity(0.38),
+                     at: CGPoint(x: w * 0.15, y: h * 0.08), r: w * 0.85)
+                glow(light ? Color(red: 0.63, green: 0.75, blue: 1).opacity(0.55) : Color(red: 0.30, green: 0.55, blue: 1).opacity(0.32),
+                     at: CGPoint(x: w * 0.95, y: h * 0.38), r: w * 0.8)
+                glow(light ? Color(red: 0.82, green: 0.71, blue: 1).opacity(0.55) : Color(red: 0.66, green: 0.55, blue: 1).opacity(0.30),
+                     at: CGPoint(x: w * 0.3, y: h * 0.95), r: w * 0.9)
+            }
+        }
+        .ignoresSafeArea()
+        #else
+        BT.bg.ignoresSafeArea()
+        #endif
+    }
+    private func glow(_ c: Color, at p: CGPoint, r: CGFloat) -> some View {
+        RadialGradient(colors: [c, c.opacity(0)], center: .center, startRadius: 0, endRadius: r)
+            .frame(width: r * 2, height: r * 2)
+            .position(p)
+    }
+}

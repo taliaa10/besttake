@@ -106,7 +106,7 @@ struct PreviewStage: View {
                     TextField("", text: $draft, axis: .vertical)
                         .textFieldStyle(.plain)
                         .font(Font(BTFonts.ctFont(max(1, fs))))
-                        .foregroundStyle(Color.clear).tint(t.style == "box" || t.style == "soft" ? Color(hex: 0x111114) : BT.accent)
+                        .foregroundStyle(Color.clear).tint(t.style == "box" || t.style == "soft" ? Color.black : BT.accent)
                         .multilineTextAlignment(.center)
                         .lineSpacing(fs * 0.16)
                         .focused($typing)

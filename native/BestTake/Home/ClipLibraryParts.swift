@@ -451,7 +451,7 @@ private struct PreviewBody: View {
         .padding(isPhone ? 12 : 16)
         .frame(width: isPhone ? nil : 520)
         .frame(maxWidth: isPhone ? .infinity : nil)
-        .background(RoundedRectangle(cornerRadius: 16).fill(Color(hex: 0x18181D)))
+        .background(RoundedRectangle(cornerRadius: 16).fill(BT.surface))
         .overlay(RoundedRectangle(cornerRadius: 16).stroke(BT.border2))
         .padding(isPhone ? 10 : 0)
         .onAppear {

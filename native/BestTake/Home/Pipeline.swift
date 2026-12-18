@@ -94,7 +94,7 @@ struct BTSeg: View {
             ForEach(options, id: \.0) { o in
                 Button { selection = o.0 } label: {
                     Text(o.1).font(BT.font(13, .semibold)).lineLimit(1)
-                        .foregroundStyle(selection == o.0 ? .white : Color(hex: 0xA7A7B3))
+                        .foregroundStyle(selection == o.0 ? BT.text : BT.muted)
                         .frame(maxWidth: .infinity).frame(height: 30)
                         .background(RoundedRectangle(cornerRadius: 7).fill(selection == o.0 ? BT.tabOn : .clear))
                         .contentShape(Rectangle())
@@ -172,7 +172,7 @@ struct ApproveProductSheet: View {
         #if os(macOS)
         .frame(width: 440, height: 520)
         #endif
-        .background(Color(hex: 0x17171B))
+        .background(BT.sheet)
     }
 
     private func pick(_ pr: BTProduct) {

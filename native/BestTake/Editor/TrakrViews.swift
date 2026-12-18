@@ -117,7 +117,7 @@ struct TrakrPicker: View {
         .padding(isPhone ? 16 : 12)
         .frame(width: isPhone ? nil : 340)
         .background(BT.surface).foregroundStyle(BT.text)
-        .preferredColorScheme(.dark)
+        .btScheme()
         .onAppear { if library.settings.trakr == nil { dismiss(); Modals.shared.showTrakr() } }
     }
 }

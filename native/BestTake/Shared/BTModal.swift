@@ -167,7 +167,7 @@ struct ProgressBoxView: View {
                 }
                 .padding(.leading, 14).padding([.vertical, .trailing], 10)
                 .frame(maxWidth: 560)
-                .background(RoundedRectangle(cornerRadius: 12).fill(Color(hex: 0x17171B)))
+                .background(RoundedRectangle(cornerRadius: 12).fill(BT.sheet))
                 .overlay(RoundedRectangle(cornerRadius: 12).stroke(Color(hex: 0x33333B)))
                 .shadow(color: .black.opacity(0.5), radius: 15, y: 10)
                 .padding(.bottom, 16).padding(.horizontal, 12)
@@ -281,9 +281,9 @@ extension View {
             .foregroundStyle(BT.text)
             .presentationDetents([.medium, .large])
             .presentationDragIndicator(.visible)
-            .presentationBackground(Color(hex: 0x17171B))
+            .presentationBackground(BT.sheet)
             .presentationCornerRadius(22)
-            .preferredColorScheme(.dark)
+            .btScheme()
         }
         #endif
     }

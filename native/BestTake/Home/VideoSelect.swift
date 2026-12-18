@@ -52,7 +52,7 @@ struct VideoSelectBar: View {
             }
         }
         .padding(.horizontal, 14).padding(.vertical, 10)
-        .background(RoundedRectangle(cornerRadius: 14).fill(Color(hex: 0x1D1D23)))
+        .background(RoundedRectangle(cornerRadius: 14).fill(BT.sheet))
         .overlay(RoundedRectangle(cornerRadius: 14).stroke(Color(hex: 0x3A3A45)))
         .shadow(color: .black.opacity(0.5), radius: 18, y: 8)
         .padding(.horizontal, isPhone ? 12 : 0)

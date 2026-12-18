@@ -36,7 +36,7 @@ struct TodayView: View {
                 .environmentObject(library)
                 #if os(iOS)
                 .presentationDetents([.medium, .large]).presentationDragIndicator(.visible)
-                .presentationBackground(Color(hex: 0x17171B)).preferredColorScheme(.dark)
+                .presentationBackground(BT.sheet).btScheme()
                 #endif
         }
         .fileImporter(isPresented: $picking, allowedContentTypes: [.movie, .video, .mpeg4Movie, .quickTimeMovie], allowsMultipleSelection: true) { r in
@@ -600,9 +600,9 @@ struct SwipeReview: View {
             }
             .environmentObject(library)
             .presentationDetents([.medium, .large]).presentationDragIndicator(.visible)
-            .presentationBackground(Color(hex: 0x17171B))
+            .presentationBackground(BT.sheet)
         }
-        .preferredColorScheme(.dark)
+        .btScheme()
         .statusBarHidden(false)
     }
 

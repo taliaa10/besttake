@@ -531,10 +531,10 @@ struct PhoneEditor: View {
             .environmentObject(library)
             .presentationDetents([.medium, .large])
             .presentationDragIndicator(.visible)
-            .presentationBackground(Color(hex: 0x18181D))
+            .presentationBackground(BT.sheet)
             .presentationBackgroundInteraction(.enabled(upThrough: .medium))   // the video stays usable above it
             .presentationCornerRadius(22)
-            .preferredColorScheme(.dark)
+            .btScheme()
         }
         .fullScreenCover(item: Binding(get: { editingText.map { EditID(id: $0) } }, set: { editingText = $0?.id })) { e in
             PhoneTextEditor(m: m, id: e.id) { editingText = nil }

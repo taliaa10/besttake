@@ -29,7 +29,7 @@ struct BestTakeApp: App {
             BTRootView()
                 .environmentObject(library)
                 .environmentObject(recordStore)
-                .preferredColorScheme(.dark)
+                .btScheme()   // Settings › Appearance: System, Light or Dark
             #else
             BTRootView()
                 .environmentObject(library)
@@ -64,10 +64,11 @@ struct BTRootView: View {
     private var tab: HomeTab { nav.tab }
     @State private var openProject: UUID?
     @State private var showSettings = false
+    @Environment(\.colorScheme) private var scheme
 
     var body: some View {
         ZStack {
-            BT.bg.ignoresSafeArea()
+            BTBackdrop()
             if let id = openProject, let p = library.projects.first(where: { $0.id == id }) {
                 EditorScreen(project: p, close: { openProject = nil }, openNext: { openProject = $0 })
                     .id(id)
@@ -81,12 +82,12 @@ struct BTRootView: View {
                                 header
                                 page(t)
                             }
-                            .background(BT.bg.ignoresSafeArea())
+                            .background(BTBackdrop())   // glass needs the glow behind it
+                            .environment(\.colorScheme, t == .record ? .dark : scheme)   // the camera stays dark
                         }
                     }
                 }
                 .tint(BT.accent)
-                .environment(\.colorScheme, .dark)
             } else {
                 VStack(spacing: 0) {
                     header
@@ -211,7 +212,7 @@ struct RecordHome: View {
         HomeView(startFilming: { filming = true })
             .bannerOverlay()
             .fullScreenCover(isPresented: $filming) {
-                CameraView(close: { filming = false }).environmentObject(store)
+                CameraView(close: { filming = false }).environmentObject(store).environment(\.colorScheme, .dark)
             }
     }
 }

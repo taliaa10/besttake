@@ -281,7 +281,7 @@ struct TextPostsView: View {
             }
         }
         .padding(14)
-        .background(RoundedRectangle(cornerRadius: 12).fill(Color(hex: 0x18181D)))
+        .background(RoundedRectangle(cornerRadius: 12).fill(BT.surface))
         .overlay(RoundedRectangle(cornerRadius: 12).strokeBorder(dashed ? BT.border2 : BT.border, style: StrokeStyle(lineWidth: 1, dash: dashed ? [5, 4] : [])))
         .onDrop(of: [.movie, .fileURL, .text], isTargeted: nil) { providers in
             handleDrop(providers, into: id)
@@ -393,7 +393,7 @@ struct TextPostsView: View {
             }
         }
         .padding(14)
-        .background(RoundedRectangle(cornerRadius: 12).fill(Color(hex: 0x18181D)))
+        .background(RoundedRectangle(cornerRadius: 12).fill(BT.surface))
         .overlay(RoundedRectangle(cornerRadius: 12).strokeBorder(BT.border, lineWidth: 1))
         .onDrop(of: [.text], isTargeted: nil) { providers in
             for pr in providers {
@@ -591,7 +591,7 @@ struct PostBuilder: View {
                 .font(BT.font(12)).foregroundStyle(BT.muted)
         }
         .padding(18)
-        .background(RoundedRectangle(cornerRadius: 14).fill(Color(hex: 0x18181D)))
+        .background(RoundedRectangle(cornerRadius: 14).fill(BT.surface))
         .overlay(RoundedRectangle(cornerRadius: 14).stroke(BT.border))
         .onAppear { tp.library = library; if picks.count != (fw?.slots.count ?? 0) { reset() } else { tp.slots = fw?.slots ?? [] } }
 
@@ -939,7 +939,7 @@ struct DailySheet: View {
         .padding(22)
         .frame(width: isPhone ? nil : 480)
         .background(BT.panel).foregroundStyle(BT.text)
-        .preferredColorScheme(.dark)
+        .btScheme()
 
     }
 

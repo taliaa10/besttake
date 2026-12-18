@@ -225,7 +225,7 @@ struct ProductPicker: View {
         .padding(isPhone ? 14 : 6)
         .frame(width: isPhone ? nil : 300)
         .background(Color(hex: 0x17171B))
-        .preferredColorScheme(.dark)
+        .btScheme()
     }
 
     private func brandBefore(_ p: BTProduct, in list: [BTProduct]) -> String? {
@@ -297,7 +297,7 @@ struct SoundNoteMenu: View {
                 }
                 .frame(width: isPhone ? nil : 340).frame(maxHeight: isPhone ? .infinity : 360)
                 .background(Color(hex: 0x17171B))
-                .preferredColorScheme(.dark)
+                .btScheme()
             }
     }
     static func ago(_ d: Date?) -> String {

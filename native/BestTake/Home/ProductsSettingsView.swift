@@ -52,6 +52,10 @@ struct ProductsSettingsView: View {
         }
     }
 
+    #if os(iOS)
+    @AppStorage(BTAppearance.key) private var appearance = BTAppearance.system.rawValue
+    #endif
+
     var body: some View {
         VStack(alignment: .leading, spacing: 0) {
             HStack {
@@ -62,6 +66,15 @@ struct ProductsSettingsView: View {
             .padding(22).padding(.bottom, -8)
             ScrollView {
                 VStack(alignment: .leading, spacing: 18) {
+                    #if os(iOS)
+                    // Light = frosted glass over a pastel wash, Dark = dark glass over a glow, System = follows the phone
+                    VStack(alignment: .leading, spacing: 8) {
+                        Eyebrow("Appearance")
+                        BTSeg(options: BTAppearance.allCases.map { ($0.rawValue, $0.label) }, selection: $appearance)
+                            .frame(maxWidth: 320)
+                    }
+                    Rectangle().fill(BT.border).frame(height: 1)
+                    #endif
                     // Products: folded away by default so settings aren't one endless list
                     BTCollapse(title: "Products", state: "\(library.settings.products.count)", open: false) {
                     VStack(alignment: .leading, spacing: 18) {
@@ -168,7 +181,7 @@ struct ProductsSettingsView: View {
         .fileExporter(isPresented: Binding(get: { sheetDoc != nil }, set: { if !$0 { sheetDoc = nil } }), document: sheetDoc, contentType: .commaSeparatedText, defaultFilename: "BestTake products.csv") { r in
             if case .success = r { Toast.shared.show("Saved “BestTake products.csv”") }
         }
-        .preferredColorScheme(.dark)
+        .btScheme()
     }
 
     // MARK: Video quality
