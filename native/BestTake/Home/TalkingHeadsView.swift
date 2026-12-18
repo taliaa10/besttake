@@ -279,9 +279,13 @@ struct TalkingHeadsView: View {
                 if items.isEmpty, let empty {
                     Text(empty).font(BT.font(12)).foregroundStyle(BT.muted)
                 } else {
-                    LazyVGrid(columns: [GridItem(.adaptive(minimum: isPhone ? 300 : 330), spacing: 12)], spacing: 12) {
+                    LazyVGrid(columns: isPhone ? [GridItem(.flexible(), spacing: 12), GridItem(.flexible(), spacing: 12)]
+                                               : [GridItem(.adaptive(minimum: 330), spacing: 12)], spacing: 12) {
                         ForEach(items) { p in
-                            ProjectCard(project: p, buttons: buttons(p), open: { open(p.id) })
+                            Group {
+                                if isPhone { PhoneVideoCard(project: p, buttons: buttons(p), open: { open(p.id) }) }
+                                else { ProjectCard(project: p, buttons: buttons(p), open: { open(p.id) }) }
+                            }
                                 .background(GeometryReader { g in Color.clear.preference(key: CardFramesKey.self, value: [p.id: g.frame(in: .named("vids"))]) })
                         }
                     }
@@ -376,6 +380,107 @@ struct ProjectCard: View {
         default: break
         }
         return c
+    }
+}
+
+/// iPhone: a tall 9:16 video card, two per row. The bottom fades into a blurred, darkened copy of the
+/// video (like App Store cards) and holds the title, product, length and the Approve button.
+struct PhoneVideoCard: View {
+    @EnvironmentObject var library: Library
+    let project: BTProject
+    let buttons: [(String, Bool, () -> Void)]
+    let open: () -> Void
+    @State private var confirmDelete = false
+    @ObservedObject private var vs = VideoSelect.shared
+
+    var body: some View {
+        let picked = vs.selected.contains(project.id)
+        let url = library.videoURL(project)
+        let product = library.product(for: project)
+        let main = buttons.first(where: { $0.1 }) ?? buttons.first
+        return Color.clear
+            .aspectRatio(9 / 16, contentMode: .fit)
+            .overlay { VideoThumb(url: url) }
+            .overlay(alignment: .bottom) {
+                // App Store style: the picture itself, blurred and darkened, fading in toward the bottom
+                VideoThumb(url: url)
+                    .blur(radius: 18).saturation(1.3)
+                    .overlay(LinearGradient(colors: [.black.opacity(0), .black.opacity(0.35), .black.opacity(0.6)], startPoint: .top, endPoint: .bottom))
+                    .mask(LinearGradient(stops: [.init(color: .clear, location: 0), .init(color: .black, location: 0.45), .init(color: .black, location: 1)], startPoint: .top, endPoint: .bottom))
+                    .frame(maxHeight: .infinity, alignment: .bottom)
+                    .allowsHitTesting(false)
+            }
+            .overlay(alignment: .bottomLeading) {
+                VStack(alignment: .leading, spacing: 5) {
+                    if let st = statusChip { Text(st.0).font(BT.font(10.5, .semibold)).foregroundStyle(st.1).lineLimit(1) }
+                    Text(project.name).font(BT.font(13, .semibold)).foregroundStyle(.white).lineLimit(2).multilineTextAlignment(.leading)
+                    Text(product?.name ?? "No product").font(BT.font(11, .medium)).lineLimit(1)
+                        .foregroundStyle(product == nil ? Color(red: 1, green: 0.76, blue: 0.48) : Color(red: 0.5, green: 0.88, blue: 0.71))
+                    HStack(spacing: 6) {
+                        Text(btTime(project.cutDuration)).font(BT.font(11, .semibold)).monospacedDigit().foregroundStyle(.white.opacity(0.85))
+                        Spacer(minLength: 0)
+                        if !vs.selecting, let b = main {
+                            Button(action: b.2) {
+                                Text(b.0).font(BT.font(12, .semibold)).lineLimit(1)
+                                    .foregroundStyle(b.1 ? BT.onAccent : .white)
+                                    .padding(.horizontal, 12).frame(height: 28)
+                                    .background(Capsule().fill(b.1 ? BT.accent : Color.white.opacity(0.22)))
+                            }
+                            .buttonStyle(.plain)
+                        }
+                    }
+                }
+                .padding(10)
+                .environment(\.colorScheme, .dark)
+            }
+            .clipShape(RoundedRectangle(cornerRadius: 20, style: .continuous))
+            .overlay(RoundedRectangle(cornerRadius: 20, style: .continuous)
+                .stroke(vs.selecting && picked ? BT.accent : Color.white.opacity(0.12), lineWidth: vs.selecting && picked ? 2.5 : 1))
+            .overlay(alignment: .topTrailing) {
+                if vs.selecting {
+                    ZStack {
+                        Circle().fill(picked ? BT.accent : Color.black.opacity(0.35))
+                        Circle().strokeBorder(picked ? BT.accent : .white, lineWidth: 2)
+                        if picked { Image(systemName: "checkmark").font(.system(size: 11, weight: .heavy)).foregroundStyle(BT.onAccent) }
+                    }
+                    .frame(width: 24, height: 24).padding(9).allowsHitTesting(false)
+                } else {
+                    Button { confirmDelete = true } label: {
+                        Image(systemName: "xmark").font(.system(size: 11, weight: .bold)).foregroundStyle(.white).frame(width: 28, height: 28)
+                            .btGlassCircle()
+                    }
+                    .buttonStyle(.plain).padding(7).accessibilityLabel("Delete project")
+                }
+            }
+            .contentShape(RoundedRectangle(cornerRadius: 20))
+            .onTapGesture {
+                if vs.selecting { vs.toggle(project.id); return }
+                project.status == "ready" ? open() : Toast.shared.show("Still cutting… it opens when the AI cut is done")
+            }
+            .contextMenu { Button("Select") { vs.selecting = true; vs.toggle(project.id) } }
+            .confirmationDialog("Delete \(project.name)?", isPresented: $confirmDelete) {
+                Button("Delete", role: .destructive) { library.delete(project) }
+            }
+    }
+
+    /// Cutting / waiting / upload state, shown above the title when there is one.
+    private var statusChip: (String, Color)? {
+        let green = Color(red: 0.5, green: 0.88, blue: 0.71), amber = Color(red: 1, green: 0.76, blue: 0.48)
+        switch project.status {
+        case "queued": return ("Waiting…", .white.opacity(0.8))
+        case "cutting": return ("AI cut \(Int(project.progress * 100))%", green)
+        case "error": return ("Couldn't cut", amber)
+        case "stopped": return ("Stopped", amber)
+        default: break
+        }
+        if project.stage == .exported {
+            switch project.review.upload {
+            case "drafted": return ("TikTok draft ✓", green)
+            case "failed": return ("Upload failed", amber)
+            default: return ("Waiting for the uploader", .white.opacity(0.8))
+            }
+        }
+        return nil
     }
 }
 
