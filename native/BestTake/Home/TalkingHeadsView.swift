@@ -403,11 +403,11 @@ struct PhoneVideoCard: View {
             .overlay { VideoThumb(url: url) }
             .overlay(alignment: .bottom) {
                 // App Store style: the picture itself, blurred and darkened, fading in toward the bottom
+                // only the bottom third: the blur eases in from ~60% down, so the face stays clear
                 VideoThumb(url: url)
-                    .blur(radius: 18).saturation(1.3)
-                    .overlay(LinearGradient(colors: [.black.opacity(0), .black.opacity(0.35), .black.opacity(0.6)], startPoint: .top, endPoint: .bottom))
-                    .mask(LinearGradient(stops: [.init(color: .clear, location: 0), .init(color: .black, location: 0.45), .init(color: .black, location: 1)], startPoint: .top, endPoint: .bottom))
-                    .frame(maxHeight: .infinity, alignment: .bottom)
+                    .blur(radius: 12).saturation(1.2)
+                    .mask(LinearGradient(stops: [.init(color: .clear, location: 0.58), .init(color: .black, location: 0.78), .init(color: .black, location: 1)], startPoint: .top, endPoint: .bottom))
+                    .overlay(LinearGradient(stops: [.init(color: .black.opacity(0), location: 0.55), .init(color: .black.opacity(0.35), location: 0.78), .init(color: .black.opacity(0.6), location: 1)], startPoint: .top, endPoint: .bottom))
                     .allowsHitTesting(false)
             }
             .overlay(alignment: .bottomLeading) {
