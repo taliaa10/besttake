@@ -23,6 +23,8 @@ struct CameraView: View {
     @State private var labelDraft = ""
     @StateObject private var ring = RingLightModel()
     @State private var ringPanel = false
+    @AppStorage("cameraPhotoMode") private var photoMode = false
+    @State private var flash = false
 
     var body: some View {
         ZStack {
@@ -54,6 +56,7 @@ struct CameraView: View {
             .ignoresSafeArea(edges: .bottom)
 
             RingLightOverlay(ring: ring)   // lights your face; only on screen, never in the video
+            if flash { Color.white.ignoresSafeArea().allowsHitTesting(false).transition(.opacity) }
 
             controls
         }
@@ -205,6 +208,7 @@ struct CameraView: View {
 
     private var bottomBar: some View {
         VStack(spacing: 14) {
+            if !cam.isRecording { modePicker }
             if cam.isRecording {
                 HStack(spacing: 8) {
                     Circle().fill(Color.white).frame(width: 8, height: 8)
@@ -215,7 +219,7 @@ struct CameraView: View {
                 .padding(.horizontal, 14)
                 .padding(.vertical, 5)
                 .background(RoundedRectangle(cornerRadius: 16).fill(FT.recordRed))
-            } else {
+            } else if !photoMode {
                 Button {
                     labelDraft = store.takeLabel
                     editingLabel = true
@@ -250,8 +254,12 @@ struct CameraView: View {
                 .opacity(cam.isRecording ? 0 : 1)
 
                 Spacer()
-                RecordButton(recording: cam.isRecording) {
-                    cam.toggleRecord(store: store, prompter: prompter)
+                if photoMode {
+                    ShutterButton { snapPhoto() }
+                } else {
+                    RecordButton(recording: cam.isRecording) {
+                        cam.toggleRecord(store: store, prompter: prompter)
+                    }
                 }
                 Spacer()
 
@@ -269,6 +277,31 @@ struct CameraView: View {
             LinearGradient(colors: [Color.black.opacity(0), Color.black.opacity(0.55)], startPoint: .top, endPoint: .bottom)
                 .ignoresSafeArea(edges: .bottom)
         )
+    }
+
+    /// VIDEO · PHOTO, like the iPhone Camera app.
+    private var modePicker: some View {
+        HStack(spacing: 22) {
+            ForEach([false, true], id: \.self) { photo in
+                Button { withAnimation(.easeOut(duration: 0.18)) { photoMode = photo } } label: {
+                    Text(photo ? "PHOTO" : "VIDEO")
+                        .font(.system(size: 13, weight: .semibold)).kerning(1)
+                        .foregroundStyle(photoMode == photo ? Color.yellow : Color.white.opacity(0.85))
+                        .shadow(color: .black.opacity(0.5), radius: 2, y: 1)
+                }
+                .buttonStyle(.plain)
+            }
+        }
+    }
+
+    /// Takes a photo of exactly what you see (Retouch included) and saves it to Photos.
+    private func snapPhoto() {
+        withAnimation(.easeOut(duration: 0.08)) { flash = true }
+        DispatchQueue.main.asyncAfter(deadline: .now() + 0.12) { withAnimation(.easeIn(duration: 0.25)) { flash = false } }
+        UIImpactFeedbackGenerator(style: .light).impactOccurred()
+        cam.engine.takePhoto { cg in
+            if let cg { store.savePhoto(cg) } else { store.banner = "Couldn't take the photo." }
+        }
     }
 
     // MARK: Sheets

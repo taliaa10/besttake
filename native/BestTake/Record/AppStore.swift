@@ -198,6 +198,22 @@ final class AppStore: ObservableObject {
         }
     }
 
+    /// Photo mode: saves the picture straight to the Photos app.
+    func savePhoto(_ image: CGImage) {
+        guard let data = UIImage(cgImage: image).jpegData(compressionQuality: 0.95) else { banner = "Couldn't take the photo."; return }
+        PHPhotoLibrary.requestAuthorization(for: .addOnly) { status in
+            guard status == .authorized || status == .limited else {
+                DispatchQueue.main.async { self.banner = "Allow BestTake to add to Photos in the iPhone Settings app." }
+                return
+            }
+            PHPhotoLibrary.shared().performChanges({
+                PHAssetCreationRequest.forAsset().addResource(with: .photo, data: data, options: nil)
+            }) { ok, _ in
+                DispatchQueue.main.async { self.banner = ok ? "Photo saved to Photos" : "Couldn't save the photo to Photos." }
+            }
+        }
+    }
+
     func saveToPhotos(_ ids: [UUID], quiet: Bool = false) {
         let urls = takes.filter { ids.contains($0.id) }.map { AppStore.fileURL($0) }
         guard !urls.isEmpty else { return }

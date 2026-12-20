@@ -48,6 +48,12 @@ final class CameraEngine: NSObject, AVCaptureVideoDataOutputSampleBufferDelegate
     private var drops: [String: Int] = [:]
     private var fpsWindowStart = CACurrentMediaTime()
     private var lastFrameTime: CFTimeInterval?
+    /// Photo mode: the next frame (with Retouch, exactly as you see it) gets handed back as a picture.
+    private var photoHandler: ((CGImage?) -> Void)?
+
+    func takePhoto(_ done: @escaping (CGImage?) -> Void) {
+        stateLock.lock(); photoHandler = done; stateLock.unlock()
+    }
 
     override init() {
         preview = PreviewRenderer(processor: processor)
@@ -400,6 +406,16 @@ final class CameraEngine: NSObject, AVCaptureVideoDataOutputSampleBufferDelegate
         var image = processor.process(upright, settings: settings, enabled: on)
         if mirrorOutput {
             image = image.transformed(by: CGAffineTransform(a: -1, b: 0, c: 0, d: 1, tx: BeautyProcessor.outSize.width, ty: 0))
+        }
+
+        stateLock.lock()
+        let wantsPhoto = photoHandler
+        photoHandler = nil
+        stateLock.unlock()
+        if let wantsPhoto {
+            // flipped the same way as your videos (Settings › mirror saved)
+            let cg = processor.context.createCGImage(image, from: image.extent, format: .RGBA8, colorSpace: CGColorSpace(name: CGColorSpace.sRGB))
+            DispatchQueue.main.async { wantsPhoto(cg) }
         }
 
         if let recorder, let pool {

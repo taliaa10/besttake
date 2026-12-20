@@ -108,6 +108,21 @@ struct RailButton: View {
     }
 }
 
+/// Photo mode shutter: a white ring with a white button, like the iPhone Camera.
+struct ShutterButton: View {
+    let action: () -> Void
+    var body: some View {
+        Button(action: action) {
+            ZStack {
+                Circle().strokeBorder(Color.white, lineWidth: 4).frame(width: 78, height: 78)
+                Circle().fill(Color.white).frame(width: 64, height: 64)
+            }
+        }
+        .buttonStyle(.plain)
+        .accessibilityLabel("Take photo")
+    }
+}
+
 struct RecordButton: View {
     let recording: Bool
     let action: () -> Void
