@@ -34,29 +34,43 @@ final class RingLightModel: ObservableObject {
     }
 }
 
-/// The glowing band itself, drawn over the camera picture.
+/// The ring light look from TikTok / Snapchat: the whole screen turns into a soft light panel and the
+/// camera shows through a big rounded window in the middle whose edges fade softly into the light.
+/// Brightness makes the light border wider and stronger.
 struct RingLightOverlay: View {
     @ObservedObject var ring: RingLightModel
     var body: some View {
         if ring.on {
             GeometryReader { g in
-                let width = 26 + ring.level * 64            // 26…90 pt
-                let c = ring.color
-                ZStack {
-                    // soft glow spilling inward
-                    RoundedRectangle(cornerRadius: 56, style: .continuous)
-                        .strokeBorder(c.opacity(0.55 * (0.4 + ring.level * 0.6)), lineWidth: width * 1.6)
-                        .blur(radius: 18)
-                    // the solid band
-                    RoundedRectangle(cornerRadius: 56, style: .continuous)
-                        .strokeBorder(c.opacity(0.55 + ring.level * 0.45), lineWidth: width)
-                }
-                .frame(width: g.size.width, height: g.size.height)
+                let safe = Self.safeInsets
+                let W = g.size.width, H = g.size.height
+                let side = 14 + ring.level * 26                 // light border on the sides: 14…40 pt
+                let feather = 22 + ring.level * 34              // how soft the window's edge is
+                let top = safe.top + 18 + ring.level * 26        // below the Dynamic Island
+                let bottom = safe.bottom + 26 + ring.level * 30
+                let hole = CGRect(x: side, y: top, width: W - side * 2, height: H - top - bottom)
+                ring.color
+                    .opacity(0.88 + ring.level * 0.12)
+                    .mask {
+                        ZStack {
+                            Rectangle()
+                            RoundedRectangle(cornerRadius: 64, style: .continuous)
+                                .frame(width: hole.width, height: hole.height)
+                                .position(x: hole.midX, y: hole.midY)
+                                .blur(radius: feather)
+                                .blendMode(.destinationOut)
+                        }
+                        .compositingGroup()
+                    }
             }
             .ignoresSafeArea()
             .allowsHitTesting(false)
             .transition(.opacity)
         }
+    }
+
+    private static var safeInsets: UIEdgeInsets {
+        (UIApplication.shared.connectedScenes.compactMap { $0 as? UIWindowScene }.first?.keyWindow?.safeAreaInsets) ?? .zero
     }
 }
 
