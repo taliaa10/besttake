@@ -21,6 +21,8 @@ struct CameraView: View {
     @State private var focusToken = 0
     @State private var editingLabel = false
     @State private var labelDraft = ""
+    @StateObject private var ring = RingLightModel()
+    @State private var ringPanel = false
 
     var body: some View {
         ZStack {
@@ -50,6 +52,8 @@ struct CameraView: View {
                 .clipShape(RoundedRectangle(cornerRadius: 20, style: .continuous))
             }
             .ignoresSafeArea(edges: .bottom)
+
+            RingLightOverlay(ring: ring)   // lights your face; only on screen, never in the video
 
             controls
         }
@@ -88,7 +92,10 @@ struct CameraView: View {
             if scenePhase == .background && cam.isRecording {
                 cam.stop(store: store, prompter: prompter)
             }
+            ring.applyScreen(active: scenePhase == .active)
         }
+        .onChange(of: ring.on) { ring.applyScreen(active: true) }
+        .onChange(of: cam.isRecording) { if cam.isRecording { withAnimation { ringPanel = false } } }
         .sheet(item: $panel) { which in panelView(which) }
         .alert("Take name", isPresented: $editingLabel) {
             TextField("take", text: $labelDraft)
@@ -131,8 +138,13 @@ struct CameraView: View {
                     .padding(.trailing, 8)
                     .padding(.top, railTop)
 
-                    VStack {
+                    VStack(spacing: 10) {
                         Spacer()
+                        if ringPanel && !cam.isRecording {
+                            RingLightPanel(ring: ring) { withAnimation(.easeOut(duration: 0.2)) { ringPanel = false } }
+                                .padding(.horizontal, 14)
+                                .transition(.move(edge: .bottom).combined(with: .opacity))
+                        }
                         bottomBar
                     }
                 }
@@ -168,6 +180,12 @@ struct CameraView: View {
             }
             RailButton(icon: "sparkles", label: "Retouch", active: store.preset != .off) {
                 withAnimation(.easeOut(duration: 0.22)) { showRetouch = true }
+            }
+            // tap: ring light on + its sliders; tap again while it's on: sliders hide / show
+            RailButton(icon: ring.on ? "circle.circle.fill" : "circle.circle", label: "Ring light", active: ring.on) {
+                withAnimation(.easeOut(duration: 0.2)) {
+                    if !ring.on { ring.on = true; ringPanel = true } else { ringPanel.toggle() }
+                }
             }
             RailButton(icon: "text.alignleft", label: "Scripts") { panel = .scripts }
             RailButton(icon: store.settings.showPrompter ? "eye" : "eye.slash",
@@ -289,6 +307,7 @@ struct CameraView: View {
         pushRetouch()
         cam.start(front: store.settings.useFrontCamera)
         UIApplication.shared.isIdleTimerDisabled = true
+        ring.applyScreen(active: true)
     }
 
     private func disappear() {
@@ -296,6 +315,7 @@ struct CameraView: View {
         prompter.pause()
         cam.engine.stop()
         UIApplication.shared.isIdleTimerDisabled = false
+        ring.applyScreen(active: false)
     }
 
     private func pushRetouch() {
