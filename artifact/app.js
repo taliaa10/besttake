@@ -4330,7 +4330,7 @@ let batchCancel = false;
 let bxMin = false, bxRunning = false, bxLast = '';
 const bxDock = (() => {
   const d = document.createElement('div'); d.id = 'bxDock'; d.className = 'bxdock hidden'; d.setAttribute('role', 'status');
-  d.innerHTML = '<div class="bxd-main"><div class="bxd-t"></div><div class="bxd-l"></div><div class="bxd-bar"><div></div></div></div><button class="btn sm bxd-open" type="button" title="Show details" aria-label="Show details">▲</button><button class="btn sm bxd-x hidden" type="button" title="Dismiss" aria-label="Dismiss">×</button>';
+  d.innerHTML = '<div class="bxd-main"><div class="bxd-t"></div><span class="bxd-p"></span><div class="bxd-l"></div><div class="bxd-bar"><div></div></div></div><button class="btn sm bxd-open" type="button" title="Show details" aria-label="Show details">▲</button><button class="btn sm bxd-x hidden" type="button" title="Dismiss" aria-label="Dismiss">×</button>';
   document.body.append(d);
   d.querySelector('.bxd-open').onclick = () => bxExpand();
   d.querySelector('.bxd-main').onclick = () => bxExpand();
@@ -4341,6 +4341,7 @@ function bxSyncDock() {
   bxDock.querySelector('.bxd-t').textContent = $('#bxTitle').textContent;
   bxDock.querySelector('.bxd-l').textContent = $('#bxLabel').textContent + (bxRunning && bxLast ? ' · ' + bxLast : '');
   bxDock.querySelector('.bxd-bar > div').style.width = $('#bxBar').style.width || '0%';
+  bxDock.querySelector('.bxd-p').textContent = $('#bxPct').textContent;
   bxDock.querySelector('.bxd-x').classList.toggle('hidden', bxRunning);
   bxDock.classList.toggle('done', !bxRunning);
 }
@@ -4357,12 +4358,20 @@ function bx(title, label, frac) {
   if (title != null) $('#bxTitle').textContent = title;
   if (label != null) $('#bxLabel').textContent = label;
   if (frac != null) $('#bxBar').style.width = Math.round(frac * 100) + '%';
+  bxPctSync();
   if (bxMin) bxSyncDock();
 }
 function bxLog(line) { const l = $('#bxLog'); l.classList.remove('hidden'); l.textContent += line; l.scrollTop = l.scrollHeight; const last = String(line).trim().split('\n').pop().replace(/^\[[^\]]*\]\s*/, ''); if (last) bxLast = last.slice(0, 120); if (bxMin) bxSyncDock(); }
 $('#bxCancel').onclick = () => { batchCancel = true; exportCancel = true; $('#bxLabel').textContent = 'Stopping after this step…'; };
 $('#bxClose').onclick = () => { $('#batchModal').classList.add('hidden'); bxDock.classList.add('hidden'); bxMin = false; refreshProjects(); };
-function bxDone(title, label) { $('#bxCancel').classList.add('hidden'); $('#bxClose').classList.remove('hidden'); $('#bxDrafts').classList.add('hidden'); bx(title, label, 1); bxRunning = false; if (bxMin) { bxSyncDock(); refreshProjects(); } }
+function bxDone(title, label) { $('#bxCancel').classList.add('hidden'); $('#bxClose').classList.remove('hidden'); $('#bxDrafts').classList.add('hidden'); bx(title, label, 1); bxRunning = false; bxPctSync(); if (bxMin) { bxSyncDock(); refreshProjects(); } }
+/* the % next to the bar; green "✓ 100%" once it's finished */
+function bxPctSync() {
+  const pct = parseInt($('#bxBar').style.width, 10) || 0;
+  const done = !bxRunning && pct >= 100;
+  $('#bxPct').textContent = done ? '✓ 100%' : pct + '%';
+  $('#batchModal').classList.toggle('bx-done', done);
+}
 
 async function desktopFull() {
   const desk = await capability('desktop');
@@ -4476,7 +4485,7 @@ async function runUploader(desk, head) {
   const onOut = (chunk) => {
     bxLog(chunk);
     const m = chunk.match(/\[(\d+)\/(\d+)\]/g);
-    if (m) { const last = m[m.length - 1].match(/(\d+)\/(\d+)/); seen = +last[1]; $('#bxBar').style.width = Math.round(Math.min(0.98, seen / Math.max(1, +last[2])) * 100) + '%'; $('#bxLabel').textContent = `Video ${last[1]} of ${last[2]}…`; }
+    if (m) { const last = m[m.length - 1].match(/(\d+)\/(\d+)/); seen = +last[1]; $('#bxBar').style.width = Math.round(Math.min(0.98, seen / Math.max(1, +last[2])) * 100) + '%'; bxPctSync(); $('#bxLabel').textContent = `Video ${last[1]} of ${last[2]}…`; }
   };
   proc.stdout.on('data', onOut); proc.stderr.on('data', onOut);
   $('#bxCancel').onclick = () => { proc.kill('SIGTERM').catch(() => {}); batchCancel = true; };

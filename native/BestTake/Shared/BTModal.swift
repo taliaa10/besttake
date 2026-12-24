@@ -33,7 +33,7 @@ struct BTBar: View {
         GeometryReader { g in
             ZStack(alignment: .leading) {
                 RoundedRectangle(cornerRadius: height / 2).fill(BT.surface2)
-                RoundedRectangle(cornerRadius: height / 2).fill(done ? Color(hex: 0x7EE2A8) : BT.accent)
+                RoundedRectangle(cornerRadius: height / 2).fill(done ? BT.green : BT.accent)
                     .frame(width: g.size.width * CGFloat(max(0, min(1, value))))
                     .animation(.easeOut(duration: 0.3), value: value)
             }
@@ -131,7 +131,15 @@ struct ProgressBoxView: View {
                         }
                     }
                     Text(box.label).font(BT.font(14)).foregroundStyle(BT.muted)
-                    BTBar(value: box.frac)
+                    // big % next to the bar; the bar and % turn green ("✓ 100%") once it's finished
+                    let finished = !box.running && box.frac >= 1
+                    HStack(spacing: 12) {
+                        BTBar(value: box.frac, done: finished, height: 8)
+                        Text(finished ? "✓ 100%" : "\(Int((box.frac * 100).rounded()))%")
+                            .font(BT.font(15, .bold)).monospacedDigit()
+                            .foregroundStyle(finished ? BT.green : BT.text)
+                            .frame(minWidth: 64, alignment: .trailing)
+                    }
                     if !box.log.isEmpty {
                         ScrollView {
                             Text(box.log).font(.system(size: 11.5, design: .monospaced)).foregroundStyle(Color(hex: 0xC9C9D3))
@@ -157,7 +165,10 @@ struct ProgressBoxView: View {
                 // .bxdock: the bar at the bottom
                 HStack(spacing: 10) {
                     VStack(alignment: .leading, spacing: 1) {
-                        Text(box.title).font(BT.font(13, .semibold)).lineLimit(1)
+                        HStack(spacing: 6) {
+                            Text(box.title).font(BT.font(13, .semibold)).lineLimit(1)
+                            Text("\(Int((box.frac * 100).rounded()))%").font(BT.font(13, .bold)).monospacedDigit()
+                        }
                         Text(box.label).font(BT.font(12)).opacity(0.65).lineLimit(1)
                         BTBar(value: box.frac, height: 3).padding(.top, 6)
                     }

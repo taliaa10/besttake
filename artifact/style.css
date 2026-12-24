@@ -676,6 +676,13 @@ body.resizing .panel.right{transition:none}
 
 /* export/upload status bar */
 #batchModal .modal-card{position:relative}
+/* export / upload progress: big % next to the bar, bar + % turn green when it's done */
+.bxrow{display:flex;align-items:center;gap:12px}
+.bxrow .bar{flex:1;height:8px;border-radius:4px}
+.bxpct{font-weight:700;font-size:15px;font-variant-numeric:tabular-nums;min-width:64px;text-align:right}
+#batchModal.bx-done #bxBar,.bxdock.done .bxd-bar>div{background:#3ddc84}
+#batchModal.bx-done .bxpct,.bxdock.done .bxd-p{color:#3ddc84}
+.bxd-p{font-weight:700;font-variant-numeric:tabular-nums;margin-left:6px}
 .bxmin{position:absolute;top:14px;right:14px}
 .bxdock{position:fixed;left:50%;bottom:16px;transform:translateX(-50%);z-index:90;display:flex;align-items:center;gap:10px;width:min(560px,calc(100vw - 24px));background:#17171b;border:1px solid #33333b;border-radius:12px;padding:10px 10px 10px 14px;box-shadow:0 10px 30px rgba(0,0,0,.5)}
 .bxdock.hidden{display:none}

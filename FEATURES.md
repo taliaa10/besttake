@@ -4,6 +4,7 @@
 ⬜ = not built yet · ✅ = done · — = not needed (web only)
 
 ## Feature log (newest first)
+- 2026-12-24: Export/upload dialog: big % next to the progress bar; bar and % turn green ("✓ 100%") when finished (also in the minimized bar). Web + native. ✅ Mac / ✅ iPhone
 - 2026-12-19: iPhone recorder: VIDEO · PHOTO switch; Photo takes a still of exactly what you see (Retouch included) and saves it to Photos. Native iPhone only.
 - 2026-12-19: iPhone recorder: Ring light (glowing band around the screen, full screen brightness) with Brightness and Tone (warm ↔ cool) sliders + Warm/Natural/Cool presets. Native iPhone only.
 - 2026-12-18: iPhone Liquid Glass themes + Settings › Appearance (System / Light / Dark). Dark = glass over a pink/blue/purple glow (mockup B), Light = frosted glass over a pastel wash (mockup C). Camera stays dark. Native iPhone only; Mac stays dark.
